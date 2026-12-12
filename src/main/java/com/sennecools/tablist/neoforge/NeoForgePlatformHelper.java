@@ -2,6 +2,7 @@
 /*package com.sennecools.tablist.neoforge;
 
 import com.sennecools.tablist.platform.PlatformHelper;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.neoforged.fml.ModList;
 import net.neoforged.fml.loading.FMLPaths;
@@ -21,8 +22,8 @@ public class NeoForgePlatformHelper implements PlatformHelper {
     }
 
     @Override
-    public void refreshDisplayName(ServerPlayer player) {
-        player.refreshTabListName();
+    public void refreshDisplayNames(MinecraftServer server) {
+        server.getPlayerList().getPlayers().forEach(ServerPlayer::refreshTabListName);
     }
 }
 *///?}
