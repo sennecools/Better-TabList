@@ -1,5 +1,18 @@
 <!-- github-only -->
+<div align="center">
+
 # Better TabList
+
+**A fully customizable, server-side tab list for Fabric and NeoForge.**
+
+[![Modrinth downloads](https://img.shields.io/modrinth/dt/better-tablist?logo=modrinth&label=downloads&color=00AF5C)](https://modrinth.com/mod/better-tablist)
+[![Minecraft versions](https://img.shields.io/modrinth/game-versions/better-tablist?label=minecraft&color=62B47A)](https://modrinth.com/mod/better-tablist/versions)
+[![Latest version](https://img.shields.io/modrinth/v/better-tablist?label=latest&color=4FACFE)](https://modrinth.com/mod/better-tablist/changelog)
+[![Loaders](https://img.shields.io/badge/loader-NeoForge%20%7C%20Fabric-F16436)](https://modrinth.com/mod/better-tablist/versions)
+[![License](https://img.shields.io/badge/license-All%20Rights%20Reserved-lightgrey)](#license)
+[![Build](https://github.com/sennecools/Better-TabList/actions/workflows/build.yml/badge.svg)](https://github.com/sennecools/Better-TabList/actions/workflows/build.yml)
+
+</div>
 
 <!-- /github-only -->
 A customizable tab list for your Minecraft server, with animated headers and footers, gradients, rank prefixes, player status and live server stats.
