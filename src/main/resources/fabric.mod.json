@@ -28,6 +28,8 @@
   "suggests": {
     "ftbranks": "*",
     "luckperms": "*",
-    "spark": "*"
+    "spark": "*",
+    "simpleeconomy": "*",
+    "betterleveling": "*"
   }
 }

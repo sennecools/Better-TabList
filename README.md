@@ -19,7 +19,7 @@
 
 A customizable, server-side tab list with animated headers and footers, rank prefixes, player status, and live server statistics.
 
-> **Install it on the server only.** Players join with a normal vanilla client. LuckPerms, FTB Ranks and spark are optional.
+> **Install it on the server only.** Players join with a normal vanilla client. LuckPerms, FTB Ranks, spark, SimpleEconomy and Better Leveling are optional.
 
 ## Highlights
 
@@ -29,6 +29,7 @@ A customizable, server-side tab list with animated headers and footers, rank pre
 | 🎞️ **Animated header & footer** | Any number of frames that cycle automatically, at a speed you choose. |
 | 🏷️ **Rich player names** | Dimension symbol, health with absorption, ping, game mode and AFK status next to each name. |
 | 👑 **Ranks** | Optional LuckPerms prefixes, suffixes and groups, or FTB Ranks, plus sorting by rank weight. |
+| 💰 **Economy & levels** | Optional SimpleEconomy balances and Better Leveling levels, stars, titles and badges. |
 | 📈 **Live server stats** | Color-coded TPS, MSPT and CPU, memory and uptime, with spark rolling averages and percentiles when installed. |
 | 💤 **AFK detection** | Names turn grey and `#AFK` appears after a configurable idle time. |
 | ⚡ **Lightweight** | Packets are only sent when content changes, and metrics are sampled once per update for all players. |
@@ -200,6 +201,14 @@ Set `name_formatting_provider` and `display_name_format` in `[appearance]`:
 
 With FTB Ranks, a player's `ftbranks.name_format` permission **takes precedence** over your format. Choose `NONE` to always use the config format. The default provider is `FTB` for compatibility, and the mod works fine without any rank mod installed.
 
+To add to the FTB name instead of replacing it, put `{display_name}` in your format. It becomes the player's FTB name, or `{name}` when there is none:
+
+```toml
+display_name_format = "&b[{level}] {display_name} &6{title} {badge}"
+```
+
+If your FTB name format already contains `#AFK`, leave it out of `display_name_format` so it is not shown twice.
+
 ### Sorting and spark
 
 ```toml
@@ -267,6 +276,28 @@ Colors use green / yellow / red thresholds: TPS ≥18 / ≥15 / <15, MSPT ≤40 
 | `{world}`, `{ping}`, `{gamemode}` | Dimension name, ping in ms and game mode |
 
 `{prefix}`, `{suffix}` and `{primary_group}` require the `LP` provider. Unavailable integration values are empty. AFK detection watches movement, turning and chat.
+
+</details>
+
+<details>
+<summary><b>SimpleEconomy & Better Leveling placeholders</b></summary>
+
+Both mods are optional. These placeholders work in headers, footers and `display_name_format`:
+
+| Placeholder | Provided by | Description |
+|---|---|---|
+| `{balance}` | SimpleEconomy | Raw balance in minor units, e.g. `123450` |
+| `{balance_formatted}` | SimpleEconomy | Balance with the configured currency, e.g. `1,234.50 coins` |
+| `{level}` | Better Leveling | Level number |
+| `{star}` | Better Leveling | Star number |
+| `{title}` | Better Leveling | Equipped title |
+| `{badge}` | Better Leveling | Equipped badge |
+
+In headers and footers they show the viewing player's values; in names, the listed player's. A placeholder is empty when its mod is missing or has no value yet, and the text around it stays. Values are read from each mod's in-memory cache, never from its database.
+
+```toml
+footer = ["&7Balance: &e{balance_formatted} #N&7Level: &b{level} &7Star: &b{star}"]
+```
 
 </details>
 
@@ -394,13 +425,13 @@ docs/examples/                 # the example configs shown above
 
 - **One source tree, 34 JARs.** `settings.gradle` registers 17 Minecraft versions × 2 loaders as [Stonecutter](https://stonecutter.kikugie.dev/) targets. Each is built with `fabric.gradle` (Fabric Loom), `fabric-unobfuscated.gradle` (Fabric Loom without remapping, for the unobfuscated 26.1+ releases) or `neoforge.gradle` (ModDevGradle). API differences between versions are handled with Stonecutter comment predicates such as `//? if >=1.21.9` in the shared code.
 - **Loader differences sit behind one interface.** `platform/PlatformHelper` is loaded through `ServiceLoader`, with one implementation per loader. Tab list names come from a mixin on `ServerPlayer.getTabListDisplayName` on Fabric and from the `PlayerEvent.TabListNameFormat` event on NeoForge.
-- **Optional mods stay optional.** LuckPerms, FTB Ranks and spark are `compileOnly` dependencies. Their classes are only touched after an `isModLoaded` check, and the spark lookup also catches `LinkageError` and falls back to built-in measurements.
+- **Optional mods stay optional.** LuckPerms, FTB Ranks and spark are `compileOnly` dependencies. Their classes are only touched after an `isModLoaded` check, and the spark lookup also catches `LinkageError` and falls back to built-in measurements. SimpleEconomy and Better Leveling are not build dependencies at all: their public APIs are bound once through method handles, and a missing or incompatible API leaves their placeholders empty.
 - **Text formatting** happens in `TabListVariables`: `convertColorCodes` expands `&` codes, `&#RRGGBB` and both gradient syntaxes into legacy `§` codes (one interpolated hex color per character for gradients), and `parseColoredText` turns that into a styled `Component`.
 - **Sorting** assigns players to numbered scoreboard teams (`tl_…`). Players already on another team are left alone.
 
 ### Tests and CI
 
-JUnit 5 tests cover the color/gradient parser, config defaults, migration and reload, the metrics placeholders and spark fallback, and the LuckPerms lookup.
+JUnit 5 tests cover the color/gradient parser, config defaults, migration and reload, the metrics placeholders and spark fallback, the LuckPerms lookup, and the SimpleEconomy / Better Leveling placeholders against API test doubles. To also check those doubles against the real mods, point `SIMPLEECONOMY_JAR` and `BETTERLEVELING_JAR` at their JARs before running the tests.
 
 Every push and pull request runs one GitHub Actions check **per Minecraft version and loader**. Each check builds the target, runs the tests, then boots a real dedicated server with the mod and verifies over RCON that it loads, writes its config and handles `/tablist reload`. A weekly workflow opens an issue when a new Minecraft release comes out.
 

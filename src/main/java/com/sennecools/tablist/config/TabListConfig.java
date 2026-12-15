@@ -80,6 +80,9 @@ public class TabListConfig {
                     LuckPerms: "{prefix}{name}{suffix}&r &7#AFK" (set provider to "LP" above)
                     Placeholders: {name}, {rank}, {prefix}, {suffix}, {primary_group},
                     {dimension}, {health}, {world}, {ping}, {gamemode}, and #AFK.
+                    {display_name} wraps the FTB Ranks name_format instead of being replaced by it.
+                    Optional mods: {balance}, {balance_formatted} (SimpleEconomy) and
+                    {level}, {star}, {title}, {badge} (Better Leveling); empty without the mod.
                     Health includes absorption; 20 health points = 10 hearts. #AFK is empty when active.
                     """.stripTrailing());
             needsSave |= setDefaultIfMissing(config, "appearance.update_interval", 500,

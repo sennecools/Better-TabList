@@ -46,3 +46,19 @@ description='''${mod_description}'''
     versionRange="[1.10,)"
     ordering="AFTER"
     side="SERVER"
+
+[[dependencies.${mod_id}]]
+    modId="simpleeconomy"
+    type="optional"
+    reason="Enables {balance} and {balance_formatted} placeholders"
+    versionRange="[0,)"
+    ordering="AFTER"
+    side="SERVER"
+
+[[dependencies.${mod_id}]]
+    modId="betterleveling"
+    type="optional"
+    reason="Enables {level}, {star}, {title} and {badge} placeholders"
+    versionRange="[0,)"
+    ordering="AFTER"
+    side="SERVER"

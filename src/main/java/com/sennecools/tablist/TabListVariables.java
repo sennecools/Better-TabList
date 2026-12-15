@@ -100,6 +100,7 @@ public class TabListVariables {
             }
         }
         output = output.replace("#N", "\n");
+        output = OptionalPlaceholders.INSTANCE.expand(output, player.getUUID());
 
         return convertColorCodes(output);
     }
@@ -117,18 +118,19 @@ public class TabListVariables {
     }
 
     private static String buildDefaultDisplayName(ServerPlayer player) {
-        if (TabListConfig.nameFormattingProvider == NameFormattingProvider.FTB && isFTBRanksLoaded()) {
-            String formatted = FTBRanksIntegration.getFormattedDisplayName(player);
-            if (formatted != null) {
-                return tablistChars(formatted, player);
-            }
-        }
+        String ftbName = TabListConfig.nameFormattingProvider == NameFormattingProvider.FTB && isFTBRanksLoaded()
+                ? FTBRanksIntegration.getFormattedDisplayName(player)
+                : null;
+        return tablistChars(composeDisplayNameTemplate(TabListConfig.displayNameFormat, ftbName), player);
+    }
 
-        String format = TabListConfig.displayNameFormat;
-        if (format == null) {
-            format = "{name}";
+    /** {display_name} in the configured format wraps the FTB Ranks name; without it an FTB name replaces the format. */
+    static String composeDisplayNameTemplate(String configured, String ftbName) {
+        String format = configured == null ? "{name}" : configured;
+        if (format.contains("{display_name}")) {
+            return format.replace("{display_name}", ftbName == null ? "{name}" : ftbName);
         }
-        return tablistChars(format, player);
+        return ftbName == null ? format : ftbName;
     }
 
     public static String resolvePlayerPlaceholders(String format, ServerPlayer player) {
@@ -199,6 +201,11 @@ public class TabListVariables {
             return FTBRanksIntegration.getPlayerRankPower(player);
         }
         return 0;
+    }
+
+    private static final class OptionalPlaceholders {
+        static final PlayerPlaceholders INSTANCE =
+                PlayerPlaceholders.load(Services.PLATFORM::isModLoaded, TabListVariables.class.getClassLoader());
     }
 
     private static boolean isFTBRanksLoaded() {

@@ -1,3 +1,10 @@
+## What's New in 1.8
+
+- Added optional SimpleEconomy placeholders `{balance}` and `{balance_formatted}`.
+- Added optional Better Leveling placeholders `{level}`, `{star}`, `{title}` and `{badge}`.
+- Added `{display_name}` to `display_name_format`, which wraps the FTB Ranks `ftbranks.name_format` instead of being replaced by it.
+- Both mods stay optional: without them, or with an incompatible version, their placeholders are empty. Values come from each mod's in-memory cache, so refreshing the tab list never touches their databases.
+
 ## What's New in 1.7
 
 - Added support for Minecraft 26.1, 26.1.1, 26.1.2, 26.2 and 26.3 on Fabric and NeoForge.

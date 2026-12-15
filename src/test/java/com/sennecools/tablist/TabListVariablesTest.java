@@ -319,4 +319,28 @@ class TabListVariablesTest {
         assertTrue(parts.get(0).getStyle().isItalic());
         assertTrue(parts.get(1).getStyle().isEmpty());
     }
+
+    // ---- display-name template composition ----
+
+    @Test
+    void configuredFormatIsUsedWithoutFtbName() {
+        assertEquals("{level} {name} #AFK", TabListVariables.composeDisplayNameTemplate("{level} {name} #AFK", null));
+        assertEquals("{name}", TabListVariables.composeDisplayNameTemplate(null, null));
+    }
+
+    @Test
+    void ftbNameReplacesFormatWithoutDisplayNamePlaceholder() {
+        assertEquals("&6Admin Alex", TabListVariables.composeDisplayNameTemplate("{level} {name}", "&6Admin Alex"));
+    }
+
+    @Test
+    void displayNameWrapsFtbName() {
+        assertEquals("&b[{level}] &6Admin Alex&r {badge}",
+                TabListVariables.composeDisplayNameTemplate("&b[{level}] {display_name}&r {badge}", "&6Admin Alex"));
+    }
+
+    @Test
+    void displayNameFallsBackToPlainNameWithoutFtbName() {
+        assertEquals("{star} {name} #AFK", TabListVariables.composeDisplayNameTemplate("{star} {display_name} #AFK", null));
+    }
 }
