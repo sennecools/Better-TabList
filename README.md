@@ -33,6 +33,10 @@ Better TabList replaces the vanilla tab list with animated headers and footers, 
 - **Live server stats:** TPS, MSPT, CPU, memory and uptime.
 - **Reload in game**, no restart needed.
 
+## Screenshots
+
+![Tab list header with a player balance and level from SimpleEconomy and Better Leveling, and a footer with server stats](docs/screenshots/tablist-economy-level.png)
+
 ## Commands
 
 | Command | What it does | Who |
