@@ -3,10 +3,10 @@
 
 # Better TabList
 
-**A fully customizable, server-side tab list for Fabric and NeoForge.**
+**A configurable tab list for NeoForge and Fabric servers.**
 
 [![Modrinth downloads](https://img.shields.io/modrinth/dt/better-tablist?logo=modrinth&label=downloads&color=00AF5C)](https://modrinth.com/mod/better-tablist)
-[![Minecraft versions](https://img.shields.io/modrinth/game-versions/better-tablist?label=minecraft&color=62B47A)](https://modrinth.com/mod/better-tablist/versions)
+[![Minecraft versions](https://img.shields.io/badge/minecraft-1.21%20--%2026.3-62B47A)](https://modrinth.com/mod/better-tablist/versions)
 [![Latest version](https://img.shields.io/modrinth/v/better-tablist?label=latest&color=4FACFE)](https://modrinth.com/mod/better-tablist/changelog)
 [![Loaders](https://img.shields.io/badge/loader-NeoForge%20%7C%20Fabric-F16436)](https://modrinth.com/mod/better-tablist/versions)
 [![License](https://img.shields.io/badge/license-All%20Rights%20Reserved-lightgrey)](#license)
@@ -15,9 +15,9 @@
 </div>
 
 <!-- /github-only -->
-A customizable tab list for your Minecraft server, with animated headers and footers, gradients, rank prefixes, player status and live server stats.
+Better TabList replaces the vanilla tab list with animated headers and footers, gradients, rank prefixes, player status and live server stats.
 
-**Minecraft 1.21 to 1.21.11 and 26.1 to 26.3** · **Fabric and NeoForge** · Server-only (no client install needed)
+**Minecraft 1.21 to 1.21.11 and 26.1 to 26.3** · **NeoForge and Fabric** · **Java 21 or 25** · Server-side, no client install needed
 
 <!-- github-only -->
 <img src="docs/images/hero.png" width="820" alt="Better TabList in game with a gradient header, player status names and a server status footer">
@@ -44,10 +44,10 @@ A customizable tab list for your Minecraft server, with animated headers and foo
 - **LuckPerms:** prefixes, suffixes, groups and sorting by group weight.
 - **FTB Ranks:** rank names, name formats and sorting by rank power.
 - **spark:** rolling TPS and MSPT statistics.
-- **[SimpleEconomy](https://github.com/sennecools/SimpleEconomy):** player balances.
+- **[SimpleEconomy](https://modrinth.com/mod/simple-economies):** player balances.
 - **[Better Leveling](https://github.com/sennecools/Better-Leveling):** level, star, title and badge.
 
-## Installation & Configuration
+## Installation
 
 1. Download the JAR for your exact Minecraft version and loader from [Modrinth](https://modrinth.com/mod/better-tablist/versions) and put it in `mods/`.
 2. Fabric also needs [Fabric API](https://modrinth.com/mod/fabric-api). Use Java 21 for 1.21.x and Java 25 for 26.x.
@@ -68,9 +68,9 @@ display_name_format = "{prefix}{name}{suffix} &7#AFK"
 sort_mode = "RANK" # NONE, ALPHABETICAL or RANK
 ```
 
-Ready-made examples: [gradient showcase](docs/examples/gradient-showcase.toml),
-[performance dashboard](docs/examples/performance-dashboard.toml),
-[survival status](docs/examples/survival-status.toml) and [animated minimal](docs/examples/animated-minimal.toml).
+Ready-made examples: [gradient showcase](https://github.com/sennecools/Better-TabList/blob/main/docs/examples/gradient-showcase.toml),
+[performance dashboard](https://github.com/sennecools/Better-TabList/blob/main/docs/examples/performance-dashboard.toml),
+[survival status](https://github.com/sennecools/Better-TabList/blob/main/docs/examples/survival-status.toml) and [animated minimal](https://github.com/sennecools/Better-TabList/blob/main/docs/examples/animated-minimal.toml).
 
 ## Placeholders
 
@@ -93,6 +93,19 @@ Ready-made examples: [gradient showcase](docs/examples/gradient-showcase.toml),
 
 `{prefix}`, `{suffix}` and `{primary_group}` need the `LP` provider. With `FTB`, a rank's `ftbranks.name_format`
 replaces your format unless it contains `{display_name}`.
+
+## Support
+
+Bug reports and ideas go to the [issue tracker](https://github.com/sennecools/Better-TabList/issues). Please include your
+Minecraft version, loader and `latest.log`.
+
+## Related Mods
+
+Part of a small set of server-side mods that work alone and pick each other up when installed together:
+[SimpleEconomy](https://modrinth.com/mod/simple-economies) for money and shops,
+[Better Leveling](https://github.com/sennecools/Better-Leveling) for levels and daily challenges,
+[Better-RTP](https://github.com/sennecools/Better-RTP) for random teleports and
+[Better Discord Link](https://github.com/sennecools/Better-Discord-Link) for the Discord bridge.
 
 ## Credits
 
