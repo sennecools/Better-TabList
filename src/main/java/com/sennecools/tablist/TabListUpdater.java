@@ -102,6 +102,7 @@ public class TabListUpdater {
         updateSorting(server);
 
         server.getPlayerList().getPlayers().forEach(this::refreshPlayerTab);
+        Services.PLATFORM.refreshDisplayNames(server);
     }
 
     private void updateAFKTracking(MinecraftServer server) {
@@ -159,8 +160,6 @@ public class TabListUpdater {
                 );
             player.connection.send(packet);
         }
-
-        Services.PLATFORM.refreshDisplayName(player);
     }
 
     private void updateSorting(MinecraftServer server) {

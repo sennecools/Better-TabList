@@ -4,7 +4,7 @@ package com.sennecools.tablist.fabric;
 import com.sennecools.tablist.platform.PlatformHelper;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
-import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.MinecraftServer;
 
 import java.nio.file.Path;
 import java.util.EnumSet;
@@ -22,21 +22,16 @@ public class FabricPlatformHelper implements PlatformHelper {
     }
 
     @Override
-    public void refreshDisplayName(ServerPlayer player) {
-        //? if >=1.21.9 {
-        /*if (player.level().getServer() == null) return;*/
-        //?} else {
-        if (player.getServer() == null) return;
-        //?}
+    public void refreshDisplayNames(MinecraftServer server) {
+        var playerList = server.getPlayerList();
+        var players = playerList.getPlayers();
+        if (players.isEmpty()) return;
+
         ClientboundPlayerInfoUpdatePacket packet = new ClientboundPlayerInfoUpdatePacket(
                 EnumSet.of(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_DISPLAY_NAME),
-                java.util.List.of(player)
+                players
         );
-        //? if >=1.21.9 {
-        /*player.level().getServer().getPlayerList().broadcastAll(packet);*/
-        //?} else {
-        player.getServer().getPlayerList().broadcastAll(packet);
-        //?}
+        playerList.broadcastAll(packet);
     }
 }
 //?}
