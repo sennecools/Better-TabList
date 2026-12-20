@@ -1,0 +1,23 @@
+# Integrated server: public rank, star and badge beside names; private balance and progression only in each player's own footer.
+[appearance]
+server_name = "Aurora SMP"
+header = [
+    "#N<gradient:#4FACFE:#00F2FE>&l#SERVERNAME</gradient>&r#N&7Welcome back, &f#PLAYERNAME&7!#N"
+]
+footer = [
+    "#N&7Balance &6{balance_formatted} &8| &7Level &f{level} &8| &7Title &f{title} &8| &7Rank &f{rank}#N&7Ping &f{ping}ms &8| &7#AFK#N"
+]
+name_formatting_provider = "LP"
+display_name_format = "{prefix}{star} &f{name} &r{badge}{suffix} &7#AFK"
+update_interval = 500
+animation_interval = 4
+
+[sorting]
+sort_mode = "RANK"
+
+[afk]
+afk_enabled = true
+afk_timeout = 300
+
+[performance]
+metrics_provider = "VANILLA"

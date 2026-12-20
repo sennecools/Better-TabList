@@ -74,7 +74,9 @@ sort_mode = "RANK" # NONE, ALPHABETICAL or RANK
 
 Ready-made examples: [gradient showcase](https://github.com/sennecools/Better-TabList/blob/main/docs/examples/gradient-showcase.toml),
 [performance dashboard](https://github.com/sennecools/Better-TabList/blob/main/docs/examples/performance-dashboard.toml),
-[survival status](https://github.com/sennecools/Better-TabList/blob/main/docs/examples/survival-status.toml) and [animated minimal](https://github.com/sennecools/Better-TabList/blob/main/docs/examples/animated-minimal.toml).
+[survival status](https://github.com/sennecools/Better-TabList/blob/main/docs/examples/survival-status.toml),
+[animated minimal](https://github.com/sennecools/Better-TabList/blob/main/docs/examples/animated-minimal.toml) and
+[integrated server](https://github.com/sennecools/Better-TabList/blob/main/docs/examples/integrated-server.toml).
 
 ## Placeholders
 

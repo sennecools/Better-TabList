@@ -3,6 +3,7 @@ package com.sennecools.tablist.platform;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.nio.file.Path;
+import java.util.Collection;
 
 public interface PlatformHelper {
 
@@ -10,5 +11,5 @@ public interface PlatformHelper {
 
     Path getConfigDir();
 
-    void refreshDisplayName(ServerPlayer player);
+    void refreshDisplayNames(Collection<ServerPlayer> players);
 }

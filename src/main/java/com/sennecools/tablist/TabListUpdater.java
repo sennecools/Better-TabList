@@ -16,8 +16,11 @@ import net.minecraft.world.scores.Scoreboard;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -29,7 +32,8 @@ public class TabListUpdater {
 
     private int ticksSinceLastUpdate = 0;
     private final Map<UUID, String> lastSentContent = new ConcurrentHashMap<>();
-    private String lastSortMode = null;
+    private final DisplayNameBatcher displayNameBatcher = new DisplayNameBatcher();
+    private final OwnedTeamTracker<PlayerTeam> ownedSortingTeams = new OwnedTeamTracker<>();
 
     private int headerFrameIndex = 0;
     private int footerFrameIndex = 0;
@@ -45,11 +49,11 @@ public class TabListUpdater {
     public void resetState() {
         ServerMetricsResolver.reset();
         lastSentContent.clear();
+        displayNameBatcher.clear();
         headerFrameIndex = 0;
         footerFrameIndex = 0;
         animationTickCounter = 0;
         ticksSinceLastUpdate = 0;
-        lastSortMode = null;
     }
 
     public LiteralArgumentBuilder<CommandSourceStack> buildReloadCommand() {
@@ -101,7 +105,10 @@ public class TabListUpdater {
 
         updateSorting(server);
 
-        server.getPlayerList().getPlayers().forEach(this::refreshPlayerTab);
+        List<ServerPlayer> players = server.getPlayerList().getPlayers();
+        players.forEach(this::refreshPlayerTab);
+        displayNameBatcher.update(players, ServerPlayer::getUUID, TabListVariables::resolveDisplayName,
+                Services.PLATFORM::refreshDisplayNames);
     }
 
     private void updateAFKTracking(MinecraftServer server) {
@@ -159,8 +166,6 @@ public class TabListUpdater {
                 );
             player.connection.send(packet);
         }
-
-        Services.PLATFORM.refreshDisplayName(player);
     }
 
     private void updateSorting(MinecraftServer server) {
@@ -168,23 +173,13 @@ public class TabListUpdater {
         if (mode == null) {
             mode = "NONE";
         }
-        mode = mode.toUpperCase();
+        mode = mode.toUpperCase(Locale.ROOT);
 
         Scoreboard scoreboard = server.getScoreboard();
 
         if ("NONE".equals(mode)) {
-            if (lastSortMode != null && !"NONE".equals(lastSortMode)) {
-                removeAllTlTeams(scoreboard);
-            }
-            if (lastSortMode == null) {
-                removeAllTlTeams(scoreboard);
-            }
-            lastSortMode = mode;
+            removeUnusedSortingTeams(scoreboard, Set.of());
             return;
-        }
-
-        if (lastSortMode == null) {
-            removeAllTlTeams(scoreboard);
         }
 
         List<ServerPlayer> players = new ArrayList<>(server.getPlayerList().getPlayers());
@@ -223,7 +218,7 @@ public class TabListUpdater {
         players.sort(comparator);
 
         int index = 0;
-        List<String> neededTeams = new ArrayList<>();
+        Set<String> neededTeams = new HashSet<>();
 
         for (ServerPlayer player : players) {
             //? if >=1.21.9 {
@@ -233,12 +228,17 @@ public class TabListUpdater {
             //?}
 
             PlayerTeam currentTeam = scoreboard.getPlayersTeam(playerName);
-            if (currentTeam != null && !currentTeam.getName().startsWith(TEAM_PREFIX)) {
+            if (currentTeam != null && !ownedSortingTeams.owns(currentTeam.getName(), currentTeam)) {
                 continue;
             }
 
             index++;
-            String teamName = String.format("%s%05d", TEAM_PREFIX, index);
+            String teamName = String.format(Locale.ROOT, "%s%05d", TEAM_PREFIX, index);
+            PlayerTeam team = scoreboard.getPlayerTeam(teamName);
+            while (team != null && !ownedSortingTeams.owns(teamName, team)) {
+                teamName = String.format(Locale.ROOT, "%s%05d", TEAM_PREFIX, ++index);
+                team = scoreboard.getPlayerTeam(teamName);
+            }
             neededTeams.add(teamName);
 
             if (currentTeam != null && currentTeam.getName().equals(teamName)) {
@@ -249,9 +249,9 @@ public class TabListUpdater {
                 scoreboard.removePlayerFromTeam(playerName, currentTeam);
             }
 
-            PlayerTeam team = scoreboard.getPlayerTeam(teamName);
             if (team == null) {
                 team = scoreboard.addPlayerTeam(teamName);
+                ownedSortingTeams.track(teamName, team);
                 team.setNameTagVisibility(PlayerTeam.Visibility.ALWAYS);
                 team.setPlayerPrefix(Component.empty());
                 team.setPlayerSuffix(Component.empty());
@@ -260,26 +260,19 @@ public class TabListUpdater {
             scoreboard.addPlayerToTeam(playerName, team);
         }
 
-        for (PlayerTeam team : List.copyOf(scoreboard.getPlayerTeams())) {
-            if (team.getName().startsWith(TEAM_PREFIX) && !neededTeams.contains(team.getName())) {
-                scoreboard.removePlayerTeam(team);
-            }
-        }
-
-        lastSortMode = mode;
+        removeUnusedSortingTeams(scoreboard, neededTeams);
     }
 
-    private void removeAllTlTeams(Scoreboard scoreboard) {
-        for (PlayerTeam team : List.copyOf(scoreboard.getPlayerTeams())) {
-            if (team.getName().startsWith(TEAM_PREFIX)) {
-                scoreboard.removePlayerTeam(team);
-            }
+    private void removeUnusedSortingTeams(Scoreboard scoreboard, Set<String> neededTeams) {
+        for (PlayerTeam team : ownedSortingTeams.releaseUnused(neededTeams, scoreboard::getPlayerTeam)) {
+            scoreboard.removePlayerTeam(team);
         }
     }
 
     public void onPlayerLogout(ServerPlayer player) {
         UUID uuid = player.getUUID();
         lastSentContent.remove(uuid);
+        displayNameBatcher.remove(uuid);
         lastPlayerPositions.remove(uuid);
         lastActivityTime.remove(uuid);
 
@@ -296,10 +289,13 @@ public class TabListUpdater {
             String playerName = player.getGameProfile().getName();
             //?}
             PlayerTeam team = scoreboard.getPlayersTeam(playerName);
-            if (team != null && team.getName().startsWith(TEAM_PREFIX)) {
+            if (team != null && ownedSortingTeams.owns(team.getName(), team)) {
                 scoreboard.removePlayerFromTeam(playerName, team);
                 if (team.getPlayers().isEmpty()) {
-                    scoreboard.removePlayerTeam(team);
+                    PlayerTeam releasedTeam = ownedSortingTeams.release(team.getName(), team);
+                    if (releasedTeam != null) {
+                        scoreboard.removePlayerTeam(releasedTeam);
+                    }
                 }
             }
         }

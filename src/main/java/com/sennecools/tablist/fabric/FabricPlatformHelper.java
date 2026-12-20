@@ -7,6 +7,7 @@ import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.EnumSet;
 
 public class FabricPlatformHelper implements PlatformHelper {
@@ -22,7 +23,9 @@ public class FabricPlatformHelper implements PlatformHelper {
     }
 
     @Override
-    public void refreshDisplayName(ServerPlayer player) {
+    public void refreshDisplayNames(Collection<ServerPlayer> players) {
+        if (players.isEmpty()) return;
+        ServerPlayer player = players.iterator().next();
         //? if >=1.21.9 {
         /*if (player.level().getServer() == null) return;*/
         //?} else {
@@ -30,7 +33,7 @@ public class FabricPlatformHelper implements PlatformHelper {
         //?}
         ClientboundPlayerInfoUpdatePacket packet = new ClientboundPlayerInfoUpdatePacket(
                 EnumSet.of(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_DISPLAY_NAME),
-                java.util.List.of(player)
+                players
         );
         //? if >=1.21.9 {
         /*player.level().getServer().getPlayerList().broadcastAll(packet);*/

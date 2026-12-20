@@ -7,6 +7,7 @@ import net.neoforged.fml.ModList;
 import net.neoforged.fml.loading.FMLPaths;
 
 import java.nio.file.Path;
+import java.util.Collection;
 
 public class NeoForgePlatformHelper implements PlatformHelper {
 
@@ -21,8 +22,10 @@ public class NeoForgePlatformHelper implements PlatformHelper {
     }
 
     @Override
-    public void refreshDisplayName(ServerPlayer player) {
-        player.refreshTabListName();
+    public void refreshDisplayNames(Collection<ServerPlayer> players) {
+        for (ServerPlayer player : players) {
+            player.refreshTabListName();
+        }
     }
 }
 *///?}
