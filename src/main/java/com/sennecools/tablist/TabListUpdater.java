@@ -34,6 +34,7 @@ public class TabListUpdater {
     private final Map<UUID, String> lastSentContent = new ConcurrentHashMap<>();
     private final DisplayNameBatcher displayNameBatcher = new DisplayNameBatcher();
     private final OwnedTeamTracker<PlayerTeam> ownedSortingTeams = new OwnedTeamTracker<>();
+    private boolean startupTeamCleanupDone = false;
 
     private int headerFrameIndex = 0;
     private int footerFrameIndex = 0;
@@ -176,6 +177,10 @@ public class TabListUpdater {
         mode = mode.toUpperCase(Locale.ROOT);
 
         Scoreboard scoreboard = server.getScoreboard();
+        if (!startupTeamCleanupDone) {
+            SortingTeamCleanup.removeStaleTeams(scoreboard);
+            startupTeamCleanupDone = true;
+        }
 
         if ("NONE".equals(mode)) {
             removeUnusedSortingTeams(scoreboard, Set.of());
