@@ -5,6 +5,7 @@ import com.electronwill.nightconfig.core.file.CommentedFileConfig;
 import com.electronwill.nightconfig.core.io.WritingMode;
 import com.electronwill.nightconfig.toml.TomlWriter;
 import com.sennecools.tablist.Constants;
+import com.sennecools.tablist.PeerConfig;
 import com.sennecools.tablist.platform.Services;
 
 import java.nio.file.Path;
@@ -12,10 +13,24 @@ import java.util.List;
 
 public class TabListConfig {
 
+    private static final List<String> DEFAULT_FOOTER = List.of(
+            "&fOnline: &e#PLAYERCOUNT&7/&e#MAXPLAYERS #N&7TPS: #CTPS &7| MSPT: &#55FFFF#MSPT #N&7Memory: &#AA55FF#MEMORY &7| Uptime: &#FFAA00#UPTIME",
+            "&fOnline: &e#PLAYERCOUNT&7/&e#MAXPLAYERS #N&7TPS: #CTPS &7| Ping: &#55FFFF#PING&7ms #N&7Memory: &#AA55FF#MEMORY &7| Uptime: &#FFAA00#UPTIME");
+
+    private static final List<String> DEFAULT_FOOTER_TIPS = List.of(
+            "&7Use &e/today &7for your daily claim, streak and challenges",
+            "&7Use &e/event &7to see what is happening on the server",
+            "&7Use &e/rtp &7to teleport somewhere random",
+            "&7Use &e/bal &7to check your balance",
+            "&7Use &e/level &7to see your level and next reward",
+            "&7Use &e/lagwatch scan &7to find out what is causing lag");
+
     // Runtime values
     public static String serverName;
     public static List<String> headerFrames;
     public static List<String> footerFrames;
+    public static List<String> footerTips;
+    public static int tipIntervalSeconds;
     public static int updateInterval;
     public static int animationInterval;
     public static String displayNameFormat;
@@ -24,6 +39,7 @@ public class TabListConfig {
     public static boolean afkEnabled;
     public static int afkTimeout;
     public static boolean useSparkMetrics;
+    public static PeerConfig peerSync = PeerConfig.DISABLED;
 
     public static void load() {
         load(Services.PLATFORM.getConfigDir().resolve("tablist.toml"));
@@ -36,12 +52,17 @@ public class TabListConfig {
                 .build()) {
 
             config.load();
+            PeerConfig loadedPeerSync = PeerConfig.load(configPath.resolveSibling("bettertablist.json"));
 
             boolean needsSave = false;
 
             // Preserve the old FTB setting when upgrading an existing config.
             String defaultProvider = config.getOrElse("ftbranks.enable_ftbranks_formatting", true)
                     ? "FTB" : "NONE";
+
+            Object existingFooter = config.get("appearance.footer");
+            List<String> defaultTips = existingFooter == null || existingFooter.equals(DEFAULT_FOOTER)
+                    ? DEFAULT_FOOTER_TIPS : List.of();
 
             // ── Appearance ──
             needsSave |= setDefaultIfMissing(config, "appearance.server_name", "Your Server",
@@ -55,14 +76,18 @@ public class TabListConfig {
                     One entry = static header. An empty list [] hides the header.
                     Colors: &a = green, &l = bold, &r = reset, &#FF5555 = hex color.
                     """.stripTrailing());
-            needsSave |= setDefaultIfMissing(config, "appearance.footer", List.of(
-                    "&fOnline: &e#PLAYERCOUNT&7/&e#MAXPLAYERS #N&7TPS: #CTPS &7| MSPT: &#55FFFF#MSPT #N&7Memory: &#AA55FF#MEMORY &7| Uptime: &#FFAA00#UPTIME",
-                    "&fOnline: &e#PLAYERCOUNT&7/&e#MAXPLAYERS #N&7TPS: #CTPS &7| Ping: &#55FFFF#PING&7ms #N&7Memory: &#AA55FF#MEMORY &7| Uptime: &#FFAA00#UPTIME"
-            ), """
+            needsSave |= setDefaultIfMissing(config, "appearance.footer", DEFAULT_FOOTER, """
                     Text below the player list. Same frame/new-line rules as the header.
                     Common placeholders: #PLAYERCOUNT, #MAXPLAYERS, #CTPS, #MSPT, #PING, #MEMORY, #UPTIME.
                     Example: "&fOnline: &e#PLAYERCOUNT&7/#MAXPLAYERS #N&7TPS: #CTPS"
                     """.stripTrailing());
+            needsSave |= setDefaultIfMissing(config, "appearance.footer_tips", defaultTips, """
+                    Helpful tips shown one at a time below the footer. Colors and placeholders work here too.
+                    An empty list [] disables tips. Existing configs with a custom footer start with [].
+                    Example: "&7Use &e/rtp &7to teleport somewhere random"
+                    """.stripTrailing());
+            needsSave |= setDefaultIfMissing(config, "appearance.tip_interval_seconds", 15,
+                    "Delay in SECONDS before the next footer tip. Range: 1-3600. Default: 15.");
             needsSave |= setDefaultIfMissing(config, "appearance.name_formatting_provider", defaultProvider,
                     """
                     Choose ONE optional integration for name formatting and rank sorting:
@@ -82,7 +107,7 @@ public class TabListConfig {
                     {dimension}, {health}, {world}, {ping}, {gamemode}, and #AFK.
                     {display_name} wraps the FTB Ranks name_format instead of being replaced by it.
                     Optional mods: {balance}, {balance_formatted} (SimpleEconomy) and
-                    {level}, {star}, {title}, {badge} (Better Leveling); empty without the mod.
+                    {level}, {xp}, {star}, {title}, {badge} (Better Leveling); empty without the mod.
                     Health includes absorption; 20 health points = 10 hearts. #AFK is empty when active.
                     """.stripTrailing());
             needsSave |= setDefaultIfMissing(config, "appearance.update_interval", 500,
@@ -137,6 +162,28 @@ public class TabListConfig {
             needsSave |= setCommentIfMissing(config, "afk", "INACTIVITY - AFK detection and name appearance");
             needsSave |= setCommentIfMissing(config, "performance", "SERVER METRICS - built-in values or optional spark statistics");
 
+            String loadedServerName = config.getOrElse("appearance.server_name", "Your Server");
+            List<String> loadedHeaderFrames = strings(config, "appearance.header");
+            List<String> loadedFooterFrames = strings(config, "appearance.footer");
+            List<String> loadedFooterTips = strings(config, "appearance.footer_tips");
+            int loadedTipIntervalSeconds = clamp(config.getOrElse("appearance.tip_interval_seconds", 15), 1, 3600);
+            int loadedUpdateInterval = clamp(config.getOrElse("appearance.update_interval", 500), 1, 10000);
+            int loadedAnimationInterval = clamp(config.getOrElse("appearance.animation_interval", 4), 1, 200);
+            String loadedDisplayNameFormat = config.getOrElse("appearance.display_name_format", "{name} &7#AFK");
+            String provider = config.getOrElse("appearance.name_formatting_provider", defaultProvider);
+            NameFormattingProvider loadedProvider = NameFormattingProvider.fromString(provider);
+            if (provider == null || !provider.trim().equalsIgnoreCase(loadedProvider.name())) {
+                Constants.LOGGER.warn("Unknown name_formatting_provider '{}'. Falling back to NONE.", provider);
+            }
+            String loadedSortMode = config.getOrElse("sorting.sort_mode", "NONE");
+            boolean loadedAfkEnabled = config.getOrElse("afk.afk_enabled", true);
+            int loadedAfkTimeout = clamp(config.getOrElse("afk.afk_timeout", 300), 10, 3600);
+            String metricsProvider = config.getOrElse("performance.metrics_provider", "VANILLA").trim();
+            boolean loadedUseSparkMetrics = "SPARK".equalsIgnoreCase(metricsProvider);
+            if (!loadedUseSparkMetrics && !"VANILLA".equalsIgnoreCase(metricsProvider)) {
+                Constants.LOGGER.warn("Unknown metrics_provider '{}'. Falling back to VANILLA.", metricsProvider);
+            }
+
             if (needsSave) {
                 TomlWriter writer = new TomlWriter();
                 writer.setIndent("    ");
@@ -144,26 +191,21 @@ public class TabListConfig {
                 writer.write(config, configPath, WritingMode.REPLACE);
             }
 
-            // Load runtime values
-            serverName = config.getOrElse("appearance.server_name", "Your Server");
-            headerFrames = List.copyOf(config.getOrElse("appearance.header", List.of("")));
-            footerFrames = List.copyOf(config.getOrElse("appearance.footer", List.of("")));
-            updateInterval = clamp(config.getOrElse("appearance.update_interval", 500), 1, 10000);
-            animationInterval = clamp(config.getOrElse("appearance.animation_interval", 4), 1, 200);
-            displayNameFormat = config.getOrElse("appearance.display_name_format", "{name} &7#AFK");
-            String provider = config.getOrElse("appearance.name_formatting_provider", defaultProvider);
-            nameFormattingProvider = NameFormattingProvider.fromString(provider);
-            if (provider == null || !provider.trim().equalsIgnoreCase(nameFormattingProvider.name())) {
-                Constants.LOGGER.warn("Unknown name_formatting_provider '{}'. Falling back to NONE.", provider);
-            }
-            sortMode = config.getOrElse("sorting.sort_mode", "NONE");
-            afkEnabled = config.getOrElse("afk.afk_enabled", true);
-            afkTimeout = clamp(config.getOrElse("afk.afk_timeout", 300), 10, 3600);
-            String metricsProvider = config.getOrElse("performance.metrics_provider", "VANILLA");
-            useSparkMetrics = "SPARK".equalsIgnoreCase(metricsProvider.trim());
-            if (!useSparkMetrics && !"VANILLA".equalsIgnoreCase(metricsProvider.trim())) {
-                Constants.LOGGER.warn("Unknown metrics_provider '{}'. Falling back to VANILLA.", metricsProvider);
-            }
+            // Publish only after both files are valid, so a failed reload keeps the previous settings.
+            serverName = loadedServerName;
+            headerFrames = loadedHeaderFrames;
+            footerFrames = loadedFooterFrames;
+            footerTips = loadedFooterTips;
+            tipIntervalSeconds = loadedTipIntervalSeconds;
+            updateInterval = loadedUpdateInterval;
+            animationInterval = loadedAnimationInterval;
+            displayNameFormat = loadedDisplayNameFormat;
+            nameFormattingProvider = loadedProvider;
+            sortMode = loadedSortMode;
+            afkEnabled = loadedAfkEnabled;
+            afkTimeout = loadedAfkTimeout;
+            useSparkMetrics = loadedUseSparkMetrics;
+            peerSync = loadedPeerSync;
 
             Constants.LOGGER.info("TabList config loaded. Update interval: {} ms", updateInterval);
         }
@@ -183,6 +225,11 @@ public class TabListConfig {
         // TomlWriter prefixes each line with '#'; add a space for readable '# comment' output.
         config.setComment(path, " " + comment.replace("\n", "\n "));
         return true;
+    }
+
+    private static List<String> strings(CommentedConfig config, String path) {
+        List<?> values = config.get(path);
+        return values.stream().map(String.class::cast).toList();
     }
 
     private static int clamp(int value, int min, int max) {

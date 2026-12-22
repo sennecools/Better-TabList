@@ -20,15 +20,17 @@ final class BetterLevelingIntegration {
 
     private final MethodHandle getProgressionView;
     private final MethodHandle level;
+    private final MethodHandle xp;
     private final MethodHandle star;
     private final MethodHandle title;
     private final MethodHandle badge;
     private final AtomicBoolean failureLogged = new AtomicBoolean();
 
-    private BetterLevelingIntegration(MethodHandle getProgressionView, MethodHandle level, MethodHandle star,
-                                      MethodHandle title, MethodHandle badge) {
+    private BetterLevelingIntegration(MethodHandle getProgressionView, MethodHandle level, MethodHandle xp,
+                                      MethodHandle star, MethodHandle title, MethodHandle badge) {
         this.getProgressionView = getProgressionView;
         this.level = level;
+        this.xp = xp;
         this.star = star;
         this.title = title;
         this.badge = badge;
@@ -42,6 +44,7 @@ final class BetterLevelingIntegration {
             return new BetterLevelingIntegration(
                     lookup.findStatic(api, "getProgressionView", MethodType.methodType(Optional.class, UUID.class)),
                     accessor(lookup, view, "level", int.class),
+                    accessor(lookup, view, "xp", long.class),
                     accessor(lookup, view, "star", int.class),
                     accessor(lookup, view, "title", Optional.class),
                     accessor(lookup, view, "badge", Optional.class));
@@ -87,6 +90,14 @@ final class BetterLevelingIntegration {
         Integer level() {
             try {
                 return (int) level.invokeExact(view);
+            } catch (Throwable t) {
+                return fail(t);
+            }
+        }
+
+        Long xp() {
+            try {
+                return (long) xp.invokeExact(view);
             } catch (Throwable t) {
                 return fail(t);
             }

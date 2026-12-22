@@ -9,6 +9,8 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class TabListVariablesTest {
 
@@ -166,6 +168,106 @@ class TabListVariablesTest {
                 .replaceAll(S + ".", ""));
     }
 
+    @Test
+    void multiStopGradientAcceptsMoreThanThreeStops() {
+        assertEquals(RED + "a" + GREEN + "b" + BLUE + "c" + hex("ffffff") + "d",
+                TabListVariables.convertColorCodes("<gradient:#FF0000:#00FF00:#0000FF:#FFFFFF>abcd</gradient>"));
+    }
+
+    @Test
+    void gradientsSpanLineBreaks() {
+        assertEquals(RED + "a" + GREEN + "\n" + BLUE + "b",
+                TabListVariables.convertColorCodes("<gradient:#FF0000:#00FF00:#0000FF>a\nb</gradient>"));
+        assertEquals(RED + "a" + hex("800080") + "\n" + BLUE + "b",
+                TabListVariables.convertColorCodes("<#FF0000>a\nb</#0000FF>"));
+    }
+
+    @Test
+    void unclosedGradientDoesNotSwallowTheNextOne() {
+        assertEquals("<gradient:#FF0000:#0000FF>x\n" + RED + "a" + BLUE + "b",
+                TabListVariables.convertColorCodes(
+                        "<gradient:#FF0000:#0000FF>x\n<gradient:#FF0000:#0000FF>ab</gradient>"));
+    }
+
+    @Test
+    void gradientKeepsSurrogatePairsTogether() {
+        String star = new String(Character.toChars(0x1F31F));
+        assertEquals(RED + star + BLUE + "b",
+                TabListVariables.convertColorCodes("<gradient:#FF0000:#0000FF>" + star + "b</gradient>"));
+    }
+
+    @Test
+    void longGradientBodiesDoNotOverflowTheStack() {
+        String body = "a".repeat(20_000);
+        for (String text : List.of("<gradient:#FF0000:#00FF00:#0000FF>" + body + "</gradient>",
+                "<#FF0000>" + body + "</#0000FF>")) {
+            String result = assertDoesNotThrow(() -> TabListVariables.convertColorCodes(text));
+            assertEquals(body, result.replaceAll(S + ".", ""));
+        }
+    }
+
+    // ---- convertColorCodes: standalone <#RRGGBB> ----
+
+    @Test
+    void standaloneHexTagEqualsAmpersandHex() {
+        assertEquals(hex("FF5555") + "x", TabListVariables.convertColorCodes("<#FF5555>x"));
+        assertEquals(TabListVariables.convertColorCodes("&la&#ff5555b&rc"),
+                TabListVariables.convertColorCodes("&la<#ff5555>b&rc"));
+    }
+
+    @Test
+    void malformedOrUnmatchedHexTagsStayText() {
+        for (String text : List.of("<#GG0000>x", "<#FF555>x", "<#FF55555>x", "<#FF5555x", "x</#FF5555>")) {
+            assertEquals(text, TabListVariables.convertColorCodes(text));
+        }
+    }
+
+    @Test
+    void standaloneHexTagBeforeTabGradientKeepsItsOwnColor() {
+        assertEquals(hex("00FF00") + "x " + RED + "a" + BLUE + "b",
+                TabListVariables.convertColorCodes("<#00FF00>x <#FF0000>ab</#0000FF>"));
+    }
+
+    @Test
+    void standaloneHexTagCombinesWithMiniMessageGradient() {
+        assertEquals(hex("00FF00") + "x" + RED + "a" + BLUE + "b" + hex("00FF00") + "y",
+                TabListVariables.convertColorCodes(
+                        "<#00FF00>x<gradient:#FF0000:#0000FF>ab</gradient><#00FF00>y"));
+    }
+
+    @Test
+    void hexTagInsideGradientIsDroppedLikeAmpersandHex() {
+        assertEquals(RED + "a" + BLUE + "b",
+                TabListVariables.convertColorCodes("<gradient:#FF0000:#0000FF>a<#00FF00>b</gradient>"));
+    }
+
+    // ---- network placeholders ----
+
+    @Test
+    void networkPlaceholdersUseLocalAndRemoteCounts() {
+        assertEquals("12 online, 5 elsewhere, 12", TabListVariables.replaceNetworkPlaceholders(
+                "{network_online} online, {remote_players} elsewhere, {network_online}", 7, 5));
+        assertEquals("7/0", TabListVariables.replaceNetworkPlaceholders("{network_online}/{remote_players}", 7, 0));
+        assertEquals("{network} #PLAYERCOUNT",
+                TabListVariables.replaceNetworkPlaceholders("{network} #PLAYERCOUNT", 7, 5));
+    }
+
+    @Test
+    void remotePlayerCountComesFromTheUpdaterAndIsZeroWithoutOne() {
+        TabListUpdater previous = TabListUpdater.INSTANCE;
+        try {
+            TabListUpdater.INSTANCE = null;
+            assertEquals(0, TabListVariables.remotePlayerCount());
+
+            TabListUpdater updater = mock(TabListUpdater.class);
+            when(updater.remoteCount()).thenReturn(5);
+            TabListUpdater.INSTANCE = updater;
+            assertEquals(5, TabListVariables.remotePlayerCount());
+        } finally {
+            TabListUpdater.INSTANCE = previous;
+        }
+    }
+
     // ---- parseColoredText ----
 
     @Test
@@ -318,6 +420,26 @@ class TabListVariablesTest {
         assertEquals(TextColor.fromRgb(0x12ABCD), parts.get(0).getStyle().getColor());
         assertTrue(parts.get(0).getStyle().isItalic());
         assertTrue(parts.get(1).getStyle().isEmpty());
+    }
+
+    @Test
+    void standaloneHexTagRoundTripsIntoRgbComponent() {
+        Component component = TabListVariables.parseColoredText(TabListVariables.convertColorCodes(
+                TabListVariables.composeDisplayNameTemplate("&l<#12aBcD>{display_name}&r!", "Alex")));
+        List<Component> parts = component.getSiblings();
+        assertEquals("Alex!", component.getString());
+        assertEquals(TextColor.fromRgb(0x12ABCD), parts.get(0).getStyle().getColor());
+        assertTrue(parts.get(0).getStyle().isBold());
+        assertTrue(parts.get(1).getStyle().isEmpty());
+    }
+
+    @Test
+    void multiStopGradientRoundTripsIntoRgbComponents() {
+        Component component = TabListVariables.parseColoredText(
+                TabListVariables.convertColorCodes("<gradient:#FF0000:#00FF00:#0000FF>abc</gradient>"));
+        assertEquals("abc", component.getString());
+        assertEquals(List.of(TextColor.fromRgb(0xFF0000), TextColor.fromRgb(0x00FF00), TextColor.fromRgb(0x0000FF)),
+                component.getSiblings().stream().map(part -> part.getStyle().getColor()).toList());
     }
 
     // ---- display-name template composition ----

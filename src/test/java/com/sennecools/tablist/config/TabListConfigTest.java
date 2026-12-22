@@ -1,11 +1,13 @@
 package com.sennecools.tablist.config;
 
 import com.electronwill.nightconfig.core.file.CommentedFileConfig;
+import com.sennecools.tablist.PeerConfig;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Locale;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -124,7 +126,7 @@ class TabListConfigTest {
         TabListConfig.load(config);
 
         assertEquals("Community Server", TabListConfig.serverName);
-        assertEquals(java.util.List.of("&aFirst #NSecond", "&bAnother frame"), TabListConfig.headerFrames);
+        assertEquals(List.of("&aFirst #NSecond", "&bAnother frame"), TabListConfig.headerFrames);
         assertEquals("{prefix}{name}{suffix}", TabListConfig.displayNameFormat);
         assertEquals(NameFormattingProvider.LP, TabListConfig.nameFormattingProvider);
         try (CommentedFileConfig loaded = CommentedFileConfig.builder(config).sync().build()) {
@@ -134,5 +136,102 @@ class TabListConfigTest {
             assertEquals("keep me", loaded.get("appearance.custom_option"));
             assertTrue(loaded.getComment("appearance.header").contains("one animation frame"));
         }
+    }
+
+    @Test
+    void freshConfigHasSixTipsAndDisabledPeerSync() throws Exception {
+        Path config = directory.resolve("tablist.toml");
+        TabListConfig.load(config);
+
+        List<String> commands = List.of("/today", "/event", "/rtp", "/bal", "/level", "/lagwatch scan");
+        assertEquals(commands.size(), TabListConfig.footerTips.size());
+        for (int i = 0; i < commands.size(); i++) {
+            assertTrue(TabListConfig.footerTips.get(i).contains(commands.get(i)));
+        }
+        assertEquals(15, TabListConfig.tipIntervalSeconds);
+        assertEquals(PeerConfig.DISABLED, TabListConfig.peerSync);
+    }
+
+    @Test
+    void legacyCustomFooterStaysUntouchedAndGetsNoTips() throws Exception {
+        Path config = directory.resolve("tablist.toml");
+        Files.writeString(config, """
+                [appearance]
+                footer = ["&aOur own footer"]
+                """);
+        TabListConfig.load(config);
+        assertEquals(List.of("&aOur own footer"), TabListConfig.footerFrames);
+        assertEquals(List.of(), TabListConfig.footerTips);
+
+        TabListConfig.load(config);
+        assertEquals(List.of("&aOur own footer"), TabListConfig.footerFrames);
+        assertEquals(List.of(), TabListConfig.footerTips);
+    }
+
+    @Test
+    void legacyStockFooterGetsDefaultTips() throws Exception {
+        Path config = directory.resolve("tablist.toml");
+        TabListConfig.load(config);
+        List<String> defaultTips = TabListConfig.footerTips;
+        try (CommentedFileConfig legacy = CommentedFileConfig.builder(config).sync().build()) {
+            legacy.load();
+            legacy.remove("appearance.footer_tips");
+            legacy.save();
+        }
+        TabListConfig.load(config);
+        assertEquals(defaultTips, TabListConfig.footerTips);
+    }
+
+    @Test
+    void explicitTipsAreKeptEmptyDisablesAndIntervalIsClamped() throws Exception {
+        Path config = directory.resolve("tablist.toml");
+        Files.writeString(config, """
+                [appearance]
+                footer = ["&aOur own footer"]
+                footer_tips = ["&eVote daily"]
+                tip_interval_seconds = 0
+                """);
+        TabListConfig.load(config);
+        assertEquals(List.of("&eVote daily"), TabListConfig.footerTips);
+        assertEquals(1, TabListConfig.tipIntervalSeconds);
+
+        Files.writeString(config, """
+                [appearance]
+                footer_tips = []
+                tip_interval_seconds = 9999
+                """);
+        TabListConfig.load(config);
+        assertEquals(List.of(), TabListConfig.footerTips);
+        assertEquals(3600, TabListConfig.tipIntervalSeconds);
+    }
+
+    @Test
+    void invalidFileKeepsAllPreviousSettingsAndDoesNotRewriteToml() throws Exception {
+        Path config = directory.resolve("tablist.toml");
+        Path peers = directory.resolve("bettertablist.json");
+        Files.writeString(config, "[appearance]\nserver_name = \"Before\"\n");
+        Files.writeString(peers, """
+                {"peerSync": {"serverName": "Survival", "serverTag": "S", "listenPort": 25610,
+                  "peers": ["http://127.0.0.1:25611/players"], "syncToken": "secret", "pollIntervalSeconds": 5}}
+                """);
+        TabListConfig.load(config);
+        PeerConfig previous = TabListConfig.peerSync;
+        assertTrue(previous.enabled());
+
+        String changed = "[appearance]\nserver_name = \"After\"\n";
+        Files.writeString(config, changed);
+        Files.writeString(peers, "{\"peerSync\": {\"listenPort\": 70000}}");
+        assertThrows(IllegalArgumentException.class, () -> TabListConfig.load(config));
+        assertEquals("Before", TabListConfig.serverName);
+        assertSame(previous, TabListConfig.peerSync);
+        assertEquals(changed, Files.readString(config));
+
+        String wrongType = changed + "footer_tips = [1]\n";
+        Files.writeString(config, wrongType);
+        Files.delete(peers);
+        assertThrows(ClassCastException.class, () -> TabListConfig.load(config));
+        assertEquals("Before", TabListConfig.serverName);
+        assertSame(previous, TabListConfig.peerSync);
+        assertEquals(wrongType, Files.readString(config));
     }
 }

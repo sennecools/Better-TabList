@@ -52,6 +52,14 @@ final class PlayerPlaceholders {
         return out.append(template, cursor, template.length()).toString();
     }
 
+    /** Committed Better Leveling level, or 0 when the mod or the player's progression is absent. */
+    int level(UUID player) {
+        Objects.requireNonNull(player, "player");
+        BetterLevelingIntegration.Progress progress = leveling == null ? null : leveling.progress(player);
+        Integer level = progress == null ? null : progress.level();
+        return level == null ? 0 : level;
+    }
+
     private final class Lookup {
 
         private final UUID player;
@@ -73,6 +81,7 @@ final class PlayerPlaceholders {
                     yield amount == null ? "" : text(account.format(amount));
                 }
                 case "level" -> progress() == null ? "" : text(progress.level());
+                case "xp" -> progress() == null ? "" : text(progress.xp());
                 case "star" -> progress() == null ? "" : text(progress.star());
                 case "title" -> progress() == null ? "" : text(progress.title());
                 case "badge" -> progress() == null ? "" : text(progress.badge());

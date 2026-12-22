@@ -26,11 +26,13 @@ Better TabList replaces the vanilla tab list with animated headers and footers, 
 ## Features
 
 - **Animated header and footer** with as many frames as you like.
-- **Colors and gradients:** `&` codes, `&#RRGGBB` hex colors and gradient text.
+- **Colors and gradients:** `&` codes, `&#RRGGBB` or `<#RRGGBB>` hex colors and gradients with two or more colors.
+- **Rotating footer tips** on their own timer.
 - **Player names** that can show dimension, health, ping, game mode and ranks.
 - **AFK detection:** idle players turn grey and can get an `#AFK` label.
 - **Sorting** by name or rank.
 - **Live server stats:** TPS, MSPT, CPU, memory and uptime.
+- **Network players:** list players from other servers on the same machine, off by default.
 - **Reload in game**, no restart needed.
 
 ## Screenshots
@@ -41,7 +43,7 @@ Better TabList replaces the vanilla tab list with animated headers and footers, 
 
 | Command | What it does | Who |
 |---|---|---|
-| `/tablist reload` | Reload `config/tablist.toml` | Operators (level 2) |
+| `/tablist reload` | Reload `config/tablist.toml` and `config/bettertablist.json` | Operators (level 2) |
 
 ## Optional Integrations
 
@@ -49,7 +51,7 @@ Better TabList replaces the vanilla tab list with animated headers and footers, 
 - **FTB Ranks:** rank names, name formats and sorting by rank power.
 - **spark:** rolling TPS and MSPT statistics.
 - **[SimpleEconomy](https://modrinth.com/mod/simple-economies):** player balances.
-- **[Better Leveling](https://github.com/sennecools/Better-Leveling):** level, star, title and badge.
+- **[Better Leveling](https://github.com/sennecools/Better-Leveling):** level, XP, star, title and badge.
 
 ## Installation
 
@@ -78,6 +80,90 @@ Ready-made examples: [gradient showcase](https://github.com/sennecools/Better-Ta
 [animated minimal](https://github.com/sennecools/Better-TabList/blob/main/docs/examples/animated-minimal.toml) and
 [integrated server](https://github.com/sennecools/Better-TabList/blob/main/docs/examples/integrated-server.toml).
 
+### Colors
+
+| Syntax | Result |
+|---|---|
+| `&a`, `&l`, `&r` | Legacy color, format and reset codes |
+| `&#FF5F6D` or `<#FF5F6D>` | Hex color for the text that follows |
+| `<#FF5F6D>text</#FFC371>` | Two-color gradient |
+| `<gradient:#FF5F6D:#FFC371:#4FACFE>text</gradient>` | Gradient with two or more colors |
+
+### Footer tips
+
+```toml
+[appearance]
+footer_tips = ["&7Use &f/rtp &7to explore", "&7Join our <#5865F2>Discord"]
+tip_interval_seconds = 15
+```
+
+The footer shows one tip at a time and moves to the next every `tip_interval_seconds` (default 15).
+An empty list (`footer_tips = []`) turns tips off. If you upgrade with a customized footer, tips start off and your footer stays as it is.
+
+## Network Players
+
+Servers on the same machine can show each other's players in the vanilla tab list, as subtle entries such as
+`[Mons] PlayerName`. An entry disappears when that player leaves or their server goes offline. These entries are virtual:
+the players are not connected to the local server.
+
+To turn this on, create `config/bettertablist.json` yourself; the mod does not generate it. Sync is off when the file is missing or
+`listenPort` is `0`.
+
+Example for ATM10 and All The Mons, each listening on its own port and polling the other.
+
+ATM10:
+
+```json
+{
+  "peerSync": {
+    "serverName": "All The Mods 10",
+    "serverTag": "[ATM10]",
+    "listenPort": 25610,
+    "peers": ["http://127.0.0.1:25611/players"],
+    "syncToken": "replace-with-a-long-random-secret",
+    "pollIntervalSeconds": 5
+  }
+}
+```
+
+All The Mons:
+
+```json
+{
+  "peerSync": {
+    "serverName": "All The Mons",
+    "serverTag": "[Mons]",
+    "listenPort": 25611,
+    "peers": ["http://127.0.0.1:25610/players"],
+    "syncToken": "replace-with-a-long-random-secret",
+    "pollIntervalSeconds": 5
+  }
+}
+```
+
+| Setting | Meaning |
+|---|---|
+| `serverName` | Full name of this server |
+| `serverTag` | Short name shown in brackets before this server's players on other servers |
+| `listenPort` | Port for this server's `/players` endpoint; `0` disables it |
+| `peers` | Full URLs of the other servers, including `/players` |
+| `syncToken` | Optional shared secret, the same on every server. Without it, any program on the machine can read the player list |
+| `pollIntervalSeconds` | Seconds between polls (default 5) |
+
+Run `/tablist reload` on each server after editing; this also restarts the listener. To test ATM10's endpoint from the same machine (leave out the header if you set no token):
+
+```sh
+curl -H "Authorization: Bearer replace-with-a-long-random-secret" http://127.0.0.1:25610/players
+```
+
+**Limitations**
+
+- The endpoint listens on loopback only. Servers on different machines, or in containers with separate networks, cannot reach each other.
+- Remote players refresh once per poll, so joins and leaves can show up to about `pollIntervalSeconds` late.
+- When a poll fails, that server's players are removed until a later poll succeeds.
+- Remote entries are display only.
+- `syncToken` is stored as plain text, so keep the file private and never reuse a password.
+
 ## Placeholders
 
 **Header, footer and names**
@@ -92,7 +178,11 @@ Ready-made examples: [gradient showcase](https://github.com/sennecools/Better-Ta
 | `#MEMORY`, `#UPTIME`, `#DATE`, `#TIME` | Memory, uptime, date and time |
 | `#TPS_1M`, `#TPS_5M`, `#MSPT_P95` | spark statistics (`#C...` for color) |
 | `{balance}`, `{balance_formatted}` | SimpleEconomy balance (raw or with currency) |
-| `{level}`, `{star}`, `{title}`, `{badge}` | Better Leveling values |
+| `{level}`, `{xp}`, `{star}`, `{title}`, `{badge}` | Better Leveling values |
+| `{network_online}` | Local players plus visible remote players |
+| `{remote_players}` | Visible remote players only |
+
+SimpleEconomy and Better Leveling placeholders are empty when that mod is not installed.
 
 **Names only** (`display_name_format`): `{name}`, `{rank}`, `{prefix}`, `{suffix}`, `{primary_group}`, `{dimension}`,
 `{health}`, `{world}`, `{ping}`, `{gamemode}` and `{display_name}` (your FTB Ranks name format).

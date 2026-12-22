@@ -20,6 +20,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -42,17 +43,17 @@ class PlayerPlaceholdersTest {
     private static final String LEVELING_JAR = "BETTERLEVELING_JAR";
 
     private static final String TEMPLATE =
-            "[{balance}|{balance_formatted}|{level}|{star}|{title}|{badge}]";
-    private static final String NOTHING = "[|||||]";
-    private static final String ECONOMY_ONLY = "[123450|1,234.50 coins||||]";
-    private static final String LEVELING_ONLY = "[||42|3|Archmage|*]";
-    private static final String BOTH = "[123450|1,234.50 coins|42|3|Archmage|*]";
+            "[{balance}|{balance_formatted}|{level}|{xp}|{star}|{title}|{badge}]";
+    private static final String NOTHING = "[||||||]";
+    private static final String ECONOMY_ONLY = "[123450|1,234.50 coins|||||]";
+    private static final String LEVELING_ONLY = "[||42|1234567|3|Archmage|*]";
+    private static final String BOTH = "[123450|1,234.50 coins|42|1234567|3|Archmage|*]";
 
     private static final UUID ALEX = UUID.fromString("00000000-0000-0000-0000-000000000001");
     private static final UUID STEVE = UUID.fromString("00000000-0000-0000-0000-000000000002");
     private static final UUID UNKNOWN = UUID.fromString("00000000-0000-0000-0000-000000000003");
 
-    private static final Progress ALEX_PROGRESS = new Progress(42, 3, "Archmage", "*");
+    private static final Progress ALEX_PROGRESS = new Progress(42, 1_234_567L, 3, "Archmage", "*");
     private static final ClassLoader STUBS = PlayerPlaceholdersTest.class.getClassLoader();
 
     @Test
@@ -119,19 +120,19 @@ class PlayerPlaceholdersTest {
     void valuesBelongToTheRequestedUuid() throws Exception {
         try (var economy = installEconomy(STUBS, Map.of(ALEX, 123_450L, STEVE, 5L));
              var leveling = installLeveling(STUBS,
-                     Map.of(ALEX, ALEX_PROGRESS, STEVE, new Progress(7, 0, "Novice", "+")))) {
+                     Map.of(ALEX, ALEX_PROGRESS, STEVE, new Progress(7, 9L, 0, "Novice", "+")))) {
             PlayerPlaceholders placeholders = PlayerPlaceholders.load(id -> true, STUBS);
 
             assertEquals(BOTH, placeholders.expand(TEMPLATE, ALEX));
-            assertEquals("[5|0.05 coins|7|0|Novice|+]", placeholders.expand(TEMPLATE, STEVE));
-            assertEquals("[0|0.00 coins||||]", placeholders.expand(TEMPLATE, UNKNOWN));
+            assertEquals("[5|0.05 coins|7|9|0|Novice|+]", placeholders.expand(TEMPLATE, STEVE));
+            assertEquals("[0|0.00 coins|||||]", placeholders.expand(TEMPLATE, UNKNOWN));
         }
     }
 
     @Test
     void unequippedCosmeticsAreEmpty() throws Exception {
-        try (var leveling = installLeveling(STUBS, Map.of(ALEX, new Progress(1, 0, null, null)))) {
-            assertEquals("[||1|0||]", PlayerPlaceholders.load(LEVELING::equals, STUBS).expand(TEMPLATE, ALEX));
+        try (var leveling = installLeveling(STUBS, Map.of(ALEX, new Progress(1, 0L, 0, null, null)))) {
+            assertEquals("[||1|0|0||]", PlayerPlaceholders.load(LEVELING::equals, STUBS).expand(TEMPLATE, ALEX));
         }
     }
 
@@ -189,6 +190,92 @@ class PlayerPlaceholdersTest {
     }
 
     @Test
+    void valuesFollowTheRunningModsWithoutReloading() throws Exception {
+        Map<UUID, Long> balances = new HashMap<>(Map.of(ALEX, 123_450L));
+        Map<UUID, Progress> players = new HashMap<>(Map.of(ALEX, ALEX_PROGRESS));
+        try (var economy = installEconomy(STUBS, balances); var leveling = installLeveling(STUBS, players)) {
+            PlayerPlaceholders placeholders = PlayerPlaceholders.load(id -> true, STUBS);
+            assertEquals(BOTH, placeholders.expand(TEMPLATE, ALEX));
+            assertEquals(42, placeholders.level(ALEX));
+
+            balances.put(ALEX, 99L);
+            players.put(ALEX, new Progress(43, 5L, 3, "Archmage", "*"));
+
+            assertEquals("[99|0.99 coins|43|5|3|Archmage|*]", placeholders.expand(TEMPLATE, ALEX));
+            assertEquals(43, placeholders.level(ALEX));
+        }
+    }
+
+    @Test
+    void xpKeepsLongPrecision() throws Exception {
+        try (var leveling = installLeveling(STUBS, Map.of(ALEX, new Progress(1, Long.MAX_VALUE, 0, null, null)))) {
+            assertEquals("9223372036854775807", PlayerPlaceholders.load(LEVELING::equals, STUBS).expand("{xp}", ALEX));
+        }
+    }
+
+    @Test
+    void levelBelongsToTheRequestedUuidAndIsZeroForUnknownPlayers() throws Exception {
+        try (var leveling = installLeveling(STUBS,
+                Map.of(ALEX, ALEX_PROGRESS, STEVE, new Progress(7, 9L, 0, null, null)))) {
+            PlayerPlaceholders placeholders = PlayerPlaceholders.load(LEVELING::equals, STUBS);
+
+            assertEquals(42, placeholders.level(ALEX));
+            assertEquals(7, placeholders.level(STEVE));
+            assertEquals(0, placeholders.level(UNKNOWN));
+        }
+    }
+
+    @Test
+    void levelIsZeroWithoutAUsableLevelingApi() throws Exception {
+        TrackingLoader missing = new TrackingLoader(name -> name.startsWith("com.betterleveling."));
+        assertEquals(0, PlayerPlaceholders.load(id -> true, missing).level(ALEX));
+        assertEquals(0, PlayerPlaceholders.load(id -> true, STUBS).level(ALEX));
+
+        try (var leveling = installLeveling(STUBS, Map.of(ALEX, ALEX_PROGRESS))) {
+            assertEquals(0, PlayerPlaceholders.load(id -> false, STUBS).level(ALEX));
+            assertEquals(0, PlayerPlaceholders.load(ECONOMY::equals, STUBS).level(ALEX));
+        }
+    }
+
+    @Test
+    void levelIsZeroWhenProgressionFails() throws Exception {
+        try (var leveling = install(STUBS, "com.betterleveling.api.internal.ApiInstaller",
+                ProgressionViewSource.class.getName(), (proxy, method, args) -> {
+                    throw new IllegalStateException("progression failure");
+                })) {
+            assertEquals(0, PlayerPlaceholders.load(LEVELING::equals, STUBS).level(ALEX));
+        }
+    }
+
+    @Test
+    void incompatibleProgressionSignatureLeavesProgressionEmpty(@TempDir Path directory) throws Exception {
+        compile(directory, "com/betterleveling/api/PlayerProgressionView.java", """
+                package com.betterleveling.api;
+                public record PlayerProgressionView(int level, int xp, int star,
+                        java.util.Optional<String> title, java.util.Optional<String> badge) {
+                }
+                """);
+        compile(directory, "com/betterleveling/api/BetterLevelingAPI.java", """
+                package com.betterleveling.api;
+                public final class BetterLevelingAPI {
+                    public static java.util.Optional<PlayerProgressionView> getProgressionView(java.util.UUID player) {
+                        return java.util.Optional.of(new PlayerProgressionView(42, 7, 3,
+                                java.util.Optional.empty(), java.util.Optional.empty()));
+                    }
+                }
+                """);
+        TrackingLoader withoutLevelingStub = new TrackingLoader(name -> name.startsWith("com.betterleveling."));
+
+        try (URLClassLoader loader = new URLClassLoader(new URL[]{directory.toUri().toURL()}, withoutLevelingStub);
+             var economy = installEconomy(STUBS, Map.of(ALEX, 123_450L))) {
+            PlayerPlaceholders placeholders = PlayerPlaceholders.load(id -> true, loader);
+
+            assertEquals(ECONOMY_ONLY, placeholders.expand(TEMPLATE, ALEX));
+            assertEquals(0, placeholders.level(ALEX));
+        }
+    }
+
+    @Test
     void unknownUnclosedAndOversizedBracesStayLiteral() throws Exception {
         try (var leveling = installLeveling(STUBS, Map.of(ALEX, ALEX_PROGRESS))) {
             PlayerPlaceholders placeholders = PlayerPlaceholders.load(LEVELING::equals, STUBS);
@@ -229,6 +316,7 @@ class PlayerPlaceholdersTest {
 
             try (var leveling = installLeveling(loader, Map.of(ALEX, ALEX_PROGRESS))) {
                 assertEquals(LEVELING_ONLY, placeholders.expand(TEMPLATE, ALEX));
+                assertEquals(42, placeholders.level(ALEX));
             }
 
             assertEquals(NOTHING, placeholders.expand(TEMPLATE, ALEX));
@@ -268,8 +356,8 @@ class PlayerPlaceholdersTest {
                     if (progress == null) {
                         return Optional.empty();
                     }
-                    return Optional.of(constructor.newInstance(args[0], progress.level(), 0L, 100L, progress.star(),
-                            "s", Optional.ofNullable(progress.title()), Optional.ofNullable(progress.badge()),
+                    return Optional.of(constructor.newInstance(args[0], progress.level(), progress.xp(), 100L,
+                            progress.star(), "s", Optional.ofNullable(progress.title()), Optional.ofNullable(progress.badge()),
                             List.of(), "[s" + progress.level() + "]"));
                 });
     }
@@ -323,10 +411,11 @@ class PlayerPlaceholdersTest {
         Files.writeString(source, code);
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         assertNotNull(compiler, "tests must run on a JDK");
-        assertEquals(0, compiler.run(null, null, null, "-d", directory.toString(), source.toString()));
+        assertEquals(0, compiler.run(null, null, null, "-cp", directory.toString(),
+                "-d", directory.toString(), source.toString()));
     }
 
-    private record Progress(int level, int star, String title, String badge) {
+    private record Progress(int level, long xp, int star, String title, String badge) {
     }
 
     private static final class TrackingLoader extends ClassLoader {

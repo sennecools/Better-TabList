@@ -1,3 +1,12 @@
+## Unreleased
+
+- Added `<#RRGGBB>` as a standalone hex color, next to `&#RRGGBB` and the existing gradients.
+- Added rotating footer tips with `footer_tips` and `tip_interval_seconds` (default 15). An empty list turns them off, and existing configs with a customized footer start with tips off.
+- Added the optional Better Leveling placeholder `{xp}`.
+- Added players from other servers on the same machine to the tab list, as subtle virtual entries such as `[Mons] PlayerName`. They are removed when the player leaves or that server goes offline. To turn it on, create `config/bettertablist.json`; the mod does not generate it, and sync stays off without it.
+- Added `{network_online}` (local plus visible remote players) and `{remote_players}` (visible remote players only).
+- `/tablist reload` now also reloads `config/bettertablist.json`.
+
 ## What's New in 1.8
 
 - Added optional SimpleEconomy placeholders `{balance}` and `{balance_formatted}`.

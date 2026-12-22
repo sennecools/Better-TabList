@@ -145,6 +145,10 @@ tasks.withType(JavaCompile).configureEach {
 
 tasks.named('test') {
     useJUnitPlatform()
+    // Mockito 5.15.2 pins Byte Buddy 1.15.11, which officially supports only up to Java 24.
+    if (stonecutter.eval(stonecutter.current.version, '>=26.1')) {
+        systemProperty 'net.bytebuddy.experimental', 'true'
+    }
 }
 
 publishMods {

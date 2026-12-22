@@ -19,16 +19,17 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public class TabListVariables {
 
-    private static final Pattern HEX_COLOR_PATTERN = Pattern.compile("&#([0-9a-fA-F]{6})");
+    private static final Pattern HEX_COLOR_PATTERN = Pattern.compile("&#([0-9a-fA-F]{6})|<#([0-9a-fA-F]{6})>");
     private static final Pattern COLOR_CODE_PATTERN = Pattern.compile("&([0-9a-fA-Fk-oK-OrR])");
-    private static final Pattern GRADIENT_MINIMESSAGE_PATTERN = Pattern.compile("<gradient:(#[0-9a-fA-F]{6}(?::#[0-9a-fA-F]{6})+)>(.*?)</gradient>");
-    private static final Pattern GRADIENT_TAB_PATTERN = Pattern.compile("<(#[0-9a-fA-F]{6})>(.*?)</(#[0-9a-fA-F]{6})>");
-    private static final Pattern HEX_CODE_IN_TEXT_PATTERN = Pattern.compile("&#[0-9a-fA-F]{6}|&x(&[0-9a-fA-F]){6}");
+    private static final Pattern GRADIENT_MINIMESSAGE_PATTERN = Pattern.compile("<gradient:(#[0-9a-fA-F]{6}(?::#[0-9a-fA-F]{6})+)>((?:(?!<gradient:).)*?)</gradient>", Pattern.DOTALL);
+    private static final Pattern GRADIENT_TAB_PATTERN = Pattern.compile("<(#[0-9a-fA-F]{6})>((?:(?!<#[0-9a-fA-F]{6}>).)*?)</(#[0-9a-fA-F]{6})>", Pattern.DOTALL);
+    private static final Pattern HEX_CODE_IN_TEXT_PATTERN = Pattern.compile("&#[0-9a-fA-F]{6}|&x(&[0-9a-fA-F]){6}|</?#[0-9a-fA-F]{6}>");
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm");
 
@@ -49,6 +50,7 @@ public class TabListVariables {
         if (output.contains("#PLAYERCOUNT")) {
             output = output.replace("#PLAYERCOUNT", String.valueOf(getPlayerCount(server)));
         }
+        output = replaceNetworkPlaceholders(output, getPlayerCount(server), remotePlayerCount());
         if (output.contains("#MEMORY")) {
             output = output.replace("#MEMORY", getMemoryUsage());
         }
@@ -216,6 +218,20 @@ public class TabListVariables {
         return Services.PLATFORM.isModLoaded("luckperms");
     }
 
+    static int playerLevel(UUID id) {
+        return OptionalPlaceholders.INSTANCE.level(id);
+    }
+
+    static int remotePlayerCount() {
+        TabListUpdater updater = TabListUpdater.INSTANCE;
+        return updater == null ? 0 : updater.remoteCount();
+    }
+
+    static String replaceNetworkPlaceholders(String text, int localCount, int remoteCount) {
+        return text.replace("{network_online}", String.valueOf(localCount + remoteCount))
+                .replace("{remote_players}", String.valueOf(remoteCount));
+    }
+
     private static int getPlayerCount(MinecraftServer server) {
         return server.getPlayerList().getPlayerCount();
     }
@@ -247,7 +263,7 @@ public class TabListVariables {
         Matcher hexMatcher = HEX_COLOR_PATTERN.matcher(text);
         StringBuilder sb = new StringBuilder();
         while (hexMatcher.find()) {
-            String hex = hexMatcher.group(1);
+            String hex = hexMatcher.group(1) != null ? hexMatcher.group(1) : hexMatcher.group(2);
             StringBuilder replacement = new StringBuilder("\u00A7x");
             for (char c : hex.toCharArray()) {
                 replacement.append('\u00A7').append(c);
@@ -435,55 +451,30 @@ public class TabListVariables {
     private static String applyGradient(String innerText, List<int[]> stops) {
         String stripped = HEX_CODE_IN_TEXT_PATTERN.matcher(innerText).replaceAll("");
 
-        List<Character> visibleChars = new ArrayList<>();
-        List<String> formattingBefore = new ArrayList<>();
-        StringBuilder currentFormatting = new StringBuilder();
+        List<String> visibleChars = new ArrayList<>();
+        List<String> formattingAtChar = new ArrayList<>();
         String activeFormatting = "";
 
-        for (int i = 0; i < stripped.length(); i++) {
-            if (stripped.charAt(i) == '&' && i + 1 < stripped.length()) {
-                char code = stripped.charAt(i + 1);
-                if ((code >= '0' && code <= '9') || (code >= 'a' && code <= 'f') || (code >= 'A' && code <= 'F')
-                        || (code >= 'k' && code <= 'o') || (code >= 'K' && code <= 'O')
-                        || code == 'r' || code == 'R') {
-                    if ((code >= '0' && code <= '9') || (code >= 'a' && code <= 'f')
-                            || (code >= 'A' && code <= 'F') || code == 'r' || code == 'R') {
-                        activeFormatting = "";
-                    } else {
-                        activeFormatting += "&" + code;
-                    }
-                    currentFormatting.append("&").append(code);
-                    i++;
+        int index = 0;
+        while (index < stripped.length()) {
+            if (stripped.charAt(index) == '&' && index + 1 < stripped.length()) {
+                char code = stripped.charAt(index + 1);
+                if (getFormatting(code) != null) {
+                    boolean clearsFormatting = isHexChar(code) || code == 'r' || code == 'R';
+                    activeFormatting = clearsFormatting ? "" : activeFormatting + "\u00A7" + code;
+                    index += 2;
                     continue;
                 }
             }
-            visibleChars.add(stripped.charAt(i));
-            formattingBefore.add(currentFormatting.toString());
-            currentFormatting = new StringBuilder();
+            int next = stripped.offsetByCodePoints(index, 1);
+            visibleChars.add(stripped.substring(index, next));
+            formattingAtChar.add(activeFormatting);
+            index = next;
         }
 
         int charCount = visibleChars.size();
         if (charCount == 0) {
             return stripped;
-        }
-
-        List<String> activeFormattingAtChar = new ArrayList<>();
-        String runningFormatting = "";
-        for (int i = 0; i < stripped.length(); i++) {
-            if (stripped.charAt(i) == '&' && i + 1 < stripped.length()) {
-                char code = stripped.charAt(i + 1);
-                if ((code >= '0' && code <= '9') || (code >= 'a' && code <= 'f') || (code >= 'A' && code <= 'F')
-                        || code == 'r' || code == 'R') {
-                    runningFormatting = "";
-                    i++;
-                    continue;
-                } else if ((code >= 'k' && code <= 'o') || (code >= 'K' && code <= 'O')) {
-                    runningFormatting += "\u00A7" + code;
-                    i++;
-                    continue;
-                }
-            }
-            activeFormattingAtChar.add(runningFormatting);
         }
 
         StringBuilder result = new StringBuilder();
@@ -512,13 +503,7 @@ public class TabListVariables {
                     (g >> 4) & 0xF, g & 0xF,
                     (b >> 4) & 0xF, b & 0xF);
 
-            result.append(hexColor);
-
-            if (i < activeFormattingAtChar.size()) {
-                result.append(activeFormattingAtChar.get(i));
-            }
-
-            result.append(visibleChars.get(i));
+            result.append(hexColor).append(formattingAtChar.get(i)).append(visibleChars.get(i));
         }
 
         return result.toString();

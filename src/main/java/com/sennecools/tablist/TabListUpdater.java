@@ -29,6 +29,7 @@ public class TabListUpdater {
     public static TabListUpdater INSTANCE;
 
     private static final String TEAM_PREFIX = "tl_";
+    private static final int TICKS_PER_SECOND = 20;
 
     private int ticksSinceLastUpdate = 0;
     private final Map<UUID, String> lastSentContent = new ConcurrentHashMap<>();
@@ -39,6 +40,12 @@ public class TabListUpdater {
     private int headerFrameIndex = 0;
     private int footerFrameIndex = 0;
     private int animationTickCounter = 0;
+    private long footerTipsStartNanos = System.nanoTime();
+
+    private final VirtualRoster virtualRoster = new VirtualRoster();
+    private PeerSync peerSync;
+    private List<ServerPlayer> peerViewers = List.of();
+    private int ticksSincePeerPublish = 0;
 
     private final Map<UUID, double[]> lastPlayerPositions = new ConcurrentHashMap<>();
     private final Map<UUID, Long> lastActivityTime = new ConcurrentHashMap<>();
@@ -55,6 +62,15 @@ public class TabListUpdater {
         footerFrameIndex = 0;
         animationTickCounter = 0;
         ticksSinceLastUpdate = 0;
+        footerTipsStartNanos = System.nanoTime();
+    }
+
+    public void onServerStopping(MinecraftServer server) {
+        stopPeerSync(server);
+    }
+
+    public int remoteCount() {
+        return virtualRoster.remoteCount();
     }
 
     public LiteralArgumentBuilder<CommandSourceStack> buildReloadCommand() {
@@ -68,6 +84,7 @@ public class TabListUpdater {
                         .executes(context -> {
                             TabListConfig.load();
                             resetState();
+                            stopPeerSync(context.getSource().getServer());
                             context.getSource().sendSuccess(() -> Component.literal("\u00A7aTabList config reloaded."), true);
                             return 1;
                         })
@@ -78,6 +95,8 @@ public class TabListUpdater {
         if (server == null) {
             return;
         }
+
+        updatePeerSync(server);
 
         ticksSinceLastUpdate++;
         int updateIntervalTicks = TabListConfig.updateInterval / 50;
@@ -107,9 +126,58 @@ public class TabListUpdater {
         updateSorting(server);
 
         List<ServerPlayer> players = server.getPlayerList().getPlayers();
-        players.forEach(this::refreshPlayerTab);
+        String footerTip = FooterTips.current(TabListConfig.footerTips, TabListConfig.tipIntervalSeconds,
+                System.nanoTime() - footerTipsStartNanos);
+        players.forEach(player -> refreshPlayerTab(player, footerTip));
         displayNameBatcher.update(players, ServerPlayer::getUUID, TabListVariables::resolveDisplayName,
                 Services.PLATFORM::refreshDisplayNames);
+    }
+
+    private void updatePeerSync(MinecraftServer server) {
+        if (!TabListConfig.peerSync.enabled()) {
+            return;
+        }
+
+        boolean starting = peerSync == null;
+        if (starting) {
+            peerSync = new PeerSync(TabListConfig.peerSync);
+        }
+
+        ticksSincePeerPublish++;
+        List<ServerPlayer> players = server.getPlayerList().getPlayers();
+        boolean publish = starting
+                || ticksSincePeerPublish >= TabListConfig.peerSync.pollIntervalSeconds() * TICKS_PER_SECOND
+                || !players.equals(peerViewers);
+        if (!publish && ticksSincePeerPublish % TICKS_PER_SECOND != 0) {
+            return;
+        }
+
+        peerViewers = List.copyOf(players);
+        if (publish) {
+            ticksSincePeerPublish = 0;
+            peerSync.publish(peerViewers.stream().map(TabListUpdater::toPeerPlayer).toList());
+        }
+        virtualRoster.update(peerViewers, peerSync.snapshots());
+    }
+
+    private void stopPeerSync(MinecraftServer server) {
+        if (peerSync == null) {
+            return;
+        }
+        peerSync.close();
+        peerSync = null;
+        peerViewers = List.of();
+        ticksSincePeerPublish = 0;
+        virtualRoster.clear(server.getPlayerList().getPlayers());
+    }
+
+    private static PeerSnapshot.Player toPeerPlayer(ServerPlayer player) {
+        //? if >=1.21.9 {
+        /*String name = player.getGameProfile().name();*/
+        //?} else {
+        String name = player.getGameProfile().getName();
+        //?}
+        return new PeerSnapshot.Player(player.getUUID(), name, TabListVariables.playerLevel(player.getUUID()));
     }
 
     private void updateAFKTracking(MinecraftServer server) {
@@ -143,7 +211,7 @@ public class TabListUpdater {
         }
     }
 
-    private void refreshPlayerTab(ServerPlayer player) {
+    private void refreshPlayerTab(ServerPlayer player, String footerTip) {
         List<String> headerFrames = TabListConfig.headerFrames;
         List<String> footerFrames = TabListConfig.footerFrames;
 
@@ -155,7 +223,7 @@ public class TabListUpdater {
                 : "";
 
         String header = TabListVariables.tablistChars(headerTemplate, player);
-        String footer = TabListVariables.tablistChars(footerTemplate, player);
+        String footer = TabListVariables.tablistChars(FooterTips.append(footerTemplate, footerTip), player);
 
         String combined = header + "\0" + footer;
         String previous = lastSentContent.put(player.getUUID(), combined);
