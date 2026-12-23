@@ -1,8 +1,8 @@
-name: Build
+name: CI
 
 on:
   push:
-    branches: ['**']
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
@@ -68,7 +68,7 @@ jobs:
         with:
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
-      - name: Build
+      - name: Build and test
         run: ./gradlew ":$TARGET:build" --configure-on-demand --stacktrace
 
       - name: Server smoke test

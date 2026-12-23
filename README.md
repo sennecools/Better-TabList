@@ -5,12 +5,14 @@
 
 **A configurable tab list for NeoForge and Fabric servers.**
 
+[![CI](https://github.com/sennecools/Better-TabList/actions/workflows/ci.yml/badge.svg)](https://github.com/sennecools/Better-TabList/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/sennecools/Better-TabList?label=version&color=blue)](https://github.com/sennecools/Better-TabList/releases)
 [![Modrinth downloads](https://img.shields.io/modrinth/dt/better-tablist?logo=modrinth&label=downloads&color=00AF5C)](https://modrinth.com/mod/better-tablist)
-[![Minecraft versions](https://img.shields.io/badge/minecraft-1.21%20--%2026.3-62B47A)](https://modrinth.com/mod/better-tablist/versions)
-[![Latest version](https://img.shields.io/modrinth/v/better-tablist?label=latest&color=4FACFE)](https://modrinth.com/mod/better-tablist/changelog)
-[![Loaders](https://img.shields.io/badge/loader-NeoForge%20%7C%20Fabric-F16436)](https://modrinth.com/mod/better-tablist/versions)
-[![License](https://img.shields.io/badge/license-All%20Rights%20Reserved-lightgrey)](#license)
-[![Build](https://github.com/sennecools/Better-TabList/actions/workflows/build.yml/badge.svg)](https://github.com/sennecools/Better-TabList/actions/workflows/build.yml)
+
+[![Minecraft 1.21 to 1.21.11, 26.1 to 26.1.2, 26.2 and 26.3](https://img.shields.io/badge/minecraft-1.21%E2%80%931.21.11%20%7C%2026.1%E2%80%9326.1.2%20%7C%2026.2%20%7C%2026.3-62B47A)](#compatibility)
+[![Loaders: NeoForge and Fabric](https://img.shields.io/badge/loader-NeoForge%20%7C%20Fabric-F16436)](#compatibility)
+[![Side: server only](https://img.shields.io/badge/side-server%20only-4FACFE)](#compatibility)
+[![License: All Rights Reserved](https://img.shields.io/badge/license-All%20Rights%20Reserved-lightgrey)](#license)
 
 </div>
 
@@ -22,6 +24,10 @@ Install it on the server only. Players join with a normal client and need nothin
 <!-- github-only -->
 <img src="docs/images/hero.png" width="820" alt="Better TabList in game with a gradient header, player status names and a server status footer">
 
+> [!NOTE]
+> This page describes version 1.10.1 on `main`. The version badge shows the latest published release. If that is older, some
+> features below are not in it yet: check the [changelog](CHANGELOG.md) or [build from source](#building).
+
 <!-- /github-only -->
 ## Features
 
@@ -30,9 +36,11 @@ Install it on the server only. Players join with a normal client and need nothin
 - **Rotating footer tips** on their own timer.
 - **Player names** that can show dimension, health, ping, game mode and ranks.
 - **AFK detection:** idle players turn grey and can get an `#AFK` label.
-- **Sorting** by name or rank.
+- **Sorting** by name, or by rank in [11 tiers](#rank-order) from owner to regular players.
+- **Rank gradients** on rank labels in the tab list, overhead name tags and, on NeoForge, chat.
 - **Live server stats:** TPS, MSPT, CPU, memory and uptime.
-- **Network players:** list players from other servers on the same machine, off by default.
+- **Network players:** list players from other servers on the same machine with their own skins. Rank sorting
+  puts them in one list with local players. Off by default.
 - **Reload in game**, no restart needed.
 
 ## Screenshots
@@ -61,7 +69,7 @@ These mods are optional. Better TabList works without them and uses them when th
 - **[SimpleEconomy](https://modrinth.com/mod/simple-economies):** player balances.
 - **[Better Leveling](https://github.com/sennecools/Better-Leveling):** level, XP, star, title and badge.
 
-## Installation
+## Quick Start
 
 1. Download the JAR for your exact Minecraft version and loader from [Modrinth](https://modrinth.com/mod/better-tablist/versions)
    and put it in the server's `mods/` folder. On Fabric, add [Fabric API](https://modrinth.com/mod/fabric-api) too.
@@ -140,10 +148,22 @@ sort_mode = "RANK"
 
 ### Rank order
 
-`sort_mode = "RANK"` lists players from highest to lowest rank: owner, admin, moderator, insanium, supremium,
-imperium, tertium, prudentium, inferium, players with an equipped Wardrobe title (such as Mythic or Champion), badge or
-name gradient, then everyone else. Players with the same rank are sorted by name, ignoring upper and lower case. `mod`
-counts as moderator, and IDs ending in `_essence`, such as `insanium_essence`, count as the same rank.
+`sort_mode = "RANK"` sorts players into 11 tiers, highest first. Players in the same tier are sorted by name, ignoring upper
+and lower case.
+
+| Tier | Rank ID |
+|---|---|
+| 1 | `owner` |
+| 2 | `admin` |
+| 3 | `moderator` or `mod` |
+| 4 | `insanium` or `insanium_essence` |
+| 5 | `supremium` or `supremium_essence` |
+| 6 | `imperium` or `imperium_essence` |
+| 7 | `tertium` or `tertium_essence` |
+| 8 | `prudentium` or `prudentium_essence` |
+| 9 | `inferium` or `inferium_essence` |
+| 10 | No rank above, but an equipped Better Leveling Wardrobe title, badge or name gradient |
+| 11 | Everyone else |
 
 This order is built in. Other rank IDs, such as `vip`, are listed with everyone else.
 
@@ -177,8 +197,8 @@ If you upgrade with a customized footer, tips start off and your footer stays as
 ## Network Players
 
 Servers on the same machine can show each other's players in the vanilla tab list, as subtle entries such as
-`[Creative] PlayerName`. An entry disappears when that player leaves or their server goes offline. These entries are virtual:
-the players are not connected to the local server.
+`[Creative] PlayerName`, with the player's own skin. An entry disappears when that player leaves or their server goes
+offline. These entries are virtual: the players are not connected to the local server.
 
 To turn this on, create `config/bettertablist.json` yourself; the mod does not generate it. Sync is off when the file is missing or
 `listenPort` is `0`.
@@ -251,6 +271,7 @@ curl -H "Authorization: Bearer replace-with-a-long-random-secret" http://127.0.0
 - Remote players refresh once per poll, so joins and leaves can show up to about `pollIntervalSeconds` late.
 - When a poll fails, that server's players are removed until a later poll succeeds.
 - Remote entries are display only.
+- Skins need the signed skin data that online-mode accounts have. Other players show a default skin.
 - `syncToken` is stored as plain text, so keep the file private and never reuse a password.
 
 ## Placeholders
@@ -357,9 +378,29 @@ The Fabric JARs include [Night Config](https://github.com/TheElectronWill/night-
 
 ## Building
 
-Run `./gradlew build` (Java 25), or a single target such as `./gradlew :1.21.1-neoforge:build --configure-on-demand`.
-JARs end up in `versions/<target>/build/libs/`.
+You need Git and JDK 17 or newer. Gradle runs on Java 25 and compiles the 1.21.x targets with Java 21; it downloads
+either one if it is missing.
+
+```sh
+git clone https://github.com/sennecools/Better-TabList.git
+cd Better-TabList
+./gradlew :1.21.1-neoforge:build --configure-on-demand
+```
+
+| Task | Command |
+|---|---|
+| Build and test one target | `./gradlew :<minecraft>-<loader>:build --configure-on-demand` |
+| Build and test all 34 targets | `./gradlew build` |
+| Start a real server and check the mod on it | `bash scripts/ci/server-smoke-test.sh <minecraft>-<loader>` |
+
+The mod JAR is `versions/<target>/build/libs/tablist-<loader>-<minecraft>-<version>.jar`. The `-sources.jar` next to it is not
+a mod. All targets are listed in [settings.gradle](settings.gradle).
+
+[CI](https://github.com/sennecools/Better-TabList/actions/workflows/ci.yml) builds, tests and smoke tests every target on each
+push to `main` and each pull request, and keeps the JARs for 14 days.
 
 ## License
 
-All Rights Reserved.
+All Rights Reserved, as declared by `mod_license` in [gradle.properties](gradle.properties) and in every JAR's mod metadata.
+This repository has no separate `LICENSE` file, and being able to read the source does not make it open source.
+Licenses of bundled libraries are in [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES).

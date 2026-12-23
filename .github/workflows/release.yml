@@ -108,24 +108,19 @@ jobs:
           path: dist/*.jar
           if-no-files-found: error
 
-      # The GitHub release goes first because this step is idempotent (view/edit/upload --clobber);
-      # Modrinth rejects re-uploads, so it runs last. A failed GitHub step can then be re-run without
-      # publishing anything to Modrinth. If publishMods fails partway, upload the missing targets by
-      # hand: a plain re-run would publish every target again.
+      # Runs before Modrinth because it can be re-run safely, while Modrinth rejects re-uploads.
       - name: Create GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.version.outputs.tag }}
-          TITLE: ${{ steps.version.outputs.title }}
-        run: |
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            gh release edit "$TAG" --title "$TITLE" --notes-file release-notes.md
-            gh release upload "$TAG" dist/*.jar --clobber
-          else
-            gh release create "$TAG" dist/*.jar --title "$TITLE" --notes-file release-notes.md --target "$GITHUB_SHA"
-          fi
-          echo "Released $TITLE: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG" >> "$GITHUB_STEP_SUMMARY"
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ steps.version.outputs.title }}
+          body_path: release-notes.md
+          generate_release_notes: true
+          files: dist/*.jar
+          fail_on_unmatched_files: true
 
+      # If this fails partway, upload the missing targets by hand: a re-run publishes every target again.
       - name: Publish to Modrinth
         if: env.PUBLISH_MODRINTH == 'true'
         env:
