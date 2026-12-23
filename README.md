@@ -29,6 +29,17 @@ Install it on the server only. Players join with a normal client and need nothin
 > features below are not in it yet: check the [changelog](CHANGELOG.md) or [build from source](#building).
 
 <!-- /github-only -->
+## Screenshots
+
+| [Gradient showcase](docs/examples/gradient-showcase.toml) | [Ranks, balance and level](docs/examples/integrated-server.toml) |
+|---|---|
+| ![Gradient header, players with dimension and health, an AFK player in grey, and a footer with player count, ping and TPS](docs/screenshots/tablist-gradient.png) | ![Players sorted by rank with levels, a title and badges, and a footer with balance, level, title, rank and ping](docs/screenshots/tablist-economy-level.png) |
+| **[Survival status](docs/examples/survival-status.toml)** | **[Performance dashboard](docs/examples/performance-dashboard.toml)** |
+| ![Player list with dimension, health, ping and game mode for every player](docs/screenshots/tablist-survival.png) | ![Server monitor with TPS, MSPT, CPU, memory and uptime](docs/screenshots/tablist-performance.png) |
+
+Each title links to the config behind the screenshot. Ranks, balance and level also need LuckPerms, SimpleEconomy and
+Better Leveling. There is one more example: [animated minimal](docs/examples/animated-minimal.toml).
+
 ## Features
 
 - **Animated header and footer** with as many frames as you like.
@@ -42,15 +53,6 @@ Install it on the server only. Players join with a normal client and need nothin
 - **Network players:** list players from other servers on the same machine with their own skins. Rank sorting
   puts them in one list with local players. Off by default.
 - **Reload in game**, no restart needed.
-
-## Screenshots
-
-| [Gradient showcase](docs/examples/gradient-showcase.toml) | [Performance dashboard](docs/examples/performance-dashboard.toml) | [Survival status](docs/examples/survival-status.toml) |
-|---|---|---|
-| ![Gradient header with a welcome message and a footer with player count, ping and TPS](docs/images/gradient-showcase.png) | ![Server monitor with TPS, MSPT, CPU, memory and uptime](docs/images/performance-dashboard.png) | ![Player name with dimension, health, ping and game mode](docs/images/survival-status.png) |
-
-Each title links to the config behind the screenshot. There are two more examples:
-[animated minimal](docs/examples/animated-minimal.toml) and [integrated server](docs/examples/integrated-server.toml).
 
 ## Compatibility
 
