@@ -17,7 +17,7 @@
 <!-- /github-only -->
 Better TabList replaces the vanilla tab list with animated headers and footers, gradients, rank prefixes, player status and live server stats.
 
-**Minecraft 1.21 to 1.21.11 and 26.1 to 26.3** · **NeoForge and Fabric** · **Java 21 or 25** · Server-side, no client install needed
+Install it on the server only. Players join with a normal client and need nothing extra.
 
 <!-- github-only -->
 <img src="docs/images/hero.png" width="820" alt="Better TabList in game with a gradient header, player status names and a server status footer">
@@ -37,15 +37,23 @@ Better TabList replaces the vanilla tab list with animated headers and footers, 
 
 ## Screenshots
 
-![Tab list header with a player balance and level from SimpleEconomy and Better Leveling, and a footer with server stats](docs/screenshots/tablist-economy-level.png)
-
-## Commands
-
-| Command | What it does | Who |
+| [Gradient showcase](docs/examples/gradient-showcase.toml) | [Performance dashboard](docs/examples/performance-dashboard.toml) | [Survival status](docs/examples/survival-status.toml) |
 |---|---|---|
-| `/tablist reload` | Reload `config/tablist.toml` and `config/bettertablist.json` | Operators (level 2) |
+| ![Gradient header with a welcome message and a footer with player count, ping and TPS](docs/images/gradient-showcase.png) | ![Server monitor with TPS, MSPT, CPU, memory and uptime](docs/images/performance-dashboard.png) | ![Player name with dimension, health, ping and game mode](docs/images/survival-status.png) |
 
-## Optional Integrations
+Each title links to the config behind the screenshot. There are two more examples:
+[animated minimal](docs/examples/animated-minimal.toml) and [integrated server](docs/examples/integrated-server.toml).
+
+## Compatibility
+
+| | |
+|---|---|
+| **Side** | Server only |
+| **Minecraft** | 1.21 to 1.21.11, 26.1 to 26.1.2, 26.2 and 26.3 |
+| **Loader** | NeoForge, or Fabric with [Fabric API](https://modrinth.com/mod/fabric-api) |
+| **Java** | 21 for Minecraft 1.21.x, 25 for Minecraft 26.x |
+
+These mods are optional. Better TabList works without them and uses them when they are installed:
 
 - **LuckPerms:** prefixes, suffixes, groups and sorting by rank when FTB Ranks has none.
 - **FTB Ranks:** rank prefixes, rank names, name formats and sorting by rank.
@@ -55,37 +63,89 @@ Better TabList replaces the vanilla tab list with animated headers and footers, 
 
 ## Installation
 
-1. Download the JAR for your exact Minecraft version and loader from [Modrinth](https://modrinth.com/mod/better-tablist/versions) and put it in `mods/`.
-2. Fabric also needs [Fabric API](https://modrinth.com/mod/fabric-api). Use Java 21 for 1.21.x and Java 25 for 26.x.
-3. Start the server once to create `config/tablist.toml`. The file explains every setting.
-4. Edit it, then run `/tablist reload`.
+1. Download the JAR for your exact Minecraft version and loader from [Modrinth](https://modrinth.com/mod/better-tablist/versions)
+   and put it in the server's `mods/` folder. On Fabric, add [Fabric API](https://modrinth.com/mod/fabric-api) too.
+2. Start the server once. This creates `config/tablist.toml`, with an explanation above every setting.
+3. Edit that file, save it and run `/tablist reload` in game as an operator. No restart needed.
 
-Each entry in `header` or `footer` is one animation frame. Use `#N` for a new line within a frame.
+## Commands and Permissions
+
+| Command | What it does | Who can use it |
+|---|---|---|
+| `/tablist reload` | Reloads `config/tablist.toml` and `config/bettertablist.json` | Operators (permission level 2 or higher) and the server console |
+
+This is the only command, and the mod adds no permission nodes of its own. In the console, type it without the `/`.
+
+## Configuration
+
+This is a complete `config/tablist.toml` that works without any other mod. To use it, replace everything in the file,
+change `server_name` and run `/tablist reload`. The mod adds its explanations back to the file.
 
 ```toml
 [appearance]
 server_name = "My Server"
 header = ["#N<gradient:#FF5F6D:#FFC371>&l#SERVERNAME</gradient>#N"]
 footer = ["#N&7Online &f#PLAYERCOUNT/#MAXPLAYERS  &7TPS #CTPS#N"]
-name_formatting_provider = "LP" # NONE, FTB or LP
+footer_tips = ["&7Be kind to each other", "&7Press &fF3 &7to see your coordinates"]
+tip_interval_seconds = 15
+name_formatting_provider = "NONE"
+display_name_format = "{name} &7#AFK"
+update_interval = 500
+animation_interval = 4
+
+[sorting]
+sort_mode = "ALPHABETICAL"
+
+[rank_gradients]
+
+[afk]
+afk_enabled = true
+afk_timeout = 300
+
+[performance]
+metrics_provider = "VANILLA"
+```
+
+| Setting | Meaning |
+|---|---|
+| `server_name` | Your server's name, shown wherever you write `#SERVERNAME` |
+| `header`, `footer` | Text above and below the player list. Each quoted entry is one animation frame, and `#N` starts a new line within a frame. `[]` hides it |
+| `footer_tips` | Tips shown one at a time below the footer. `[]` turns them off |
+| `tip_interval_seconds` | Seconds before the next tip, 1 to 3600 |
+| `name_formatting_provider` | Where ranks and prefixes come from: `"NONE"`, `"FTB"` (FTB Ranks) or `"LP"` (LuckPerms). New configs start with `"FTB"`, which is harmless without FTB Ranks |
+| `display_name_format` | How each name looks in the list. See [Placeholders](#placeholders) |
+| `update_interval` | Milliseconds between refreshes, 1 to 10000. `500` is twice per second |
+| `animation_interval` | Refreshes before the next header or footer frame, 1 to 200. `4` with `update_interval = 500` is every 2 seconds |
+| `sort_mode` | `"NONE"`, `"ALPHABETICAL"` or `"RANK"`. See [Rank order](#rank-order) |
+| `[rank_gradients]` | Optional rank colors, empty by default. See [Rank gradients](#rank-gradients) |
+| `afk_enabled` | `true` turns the names of idle players grey and fills in `#AFK` |
+| `afk_timeout` | Seconds without walking, turning or chatting before a player is AFK, 10 to 3600 |
+| `metrics_provider` | `"VANILLA"` for built-in server stats or `"SPARK"` for the spark mod |
+
+The shorter TOML examples below show only the settings to change. Edit those lines in your file instead of pasting a second
+`[appearance]` section, because each section may appear only once.
+
+### Show LuckPerms ranks
+
+With LuckPerms installed, change these settings. Players then show their LuckPerms prefix and suffix, sorted by rank.
+
+```toml
+[appearance]
+name_formatting_provider = "LP"
 display_name_format = "{prefix}{name}{suffix} &7#AFK"
 
 [sorting]
-sort_mode = "RANK" # NONE, ALPHABETICAL or RANK
+sort_mode = "RANK"
 ```
-
-Ready-made examples: [gradient showcase](https://github.com/sennecools/Better-TabList/blob/main/docs/examples/gradient-showcase.toml),
-[performance dashboard](https://github.com/sennecools/Better-TabList/blob/main/docs/examples/performance-dashboard.toml),
-[survival status](https://github.com/sennecools/Better-TabList/blob/main/docs/examples/survival-status.toml),
-[animated minimal](https://github.com/sennecools/Better-TabList/blob/main/docs/examples/animated-minimal.toml) and
-[integrated server](https://github.com/sennecools/Better-TabList/blob/main/docs/examples/integrated-server.toml).
 
 ### Rank order
 
 `sort_mode = "RANK"` lists players from highest to lowest rank: owner, admin, moderator, insanium, supremium,
 imperium, tertium, prudentium, inferium, players with an equipped Wardrobe title (such as Mythic or Champion), badge or
-name gradient, then everyone else. Players with the same rank are sorted by name, ignoring upper and lower case. IDs
-ending in `_essence`, such as `insanium_essence`, count as the same rank.
+name gradient, then everyone else. Players with the same rank are sorted by name, ignoring upper and lower case. `mod`
+counts as moderator, and IDs ending in `_essence`, such as `insanium_essence`, count as the same rank.
+
+This order is built in. Other rank IDs, such as `vip`, are listed with everyone else.
 
 FTB Ranks is used first. When a player has no FTB rank from this list, their LuckPerms groups are used, including inherited
 ones. `name_formatting_provider` does not affect sorting, so this also works with `NONE`.
@@ -110,26 +170,29 @@ tip_interval_seconds = 15
 ```
 
 The footer shows one tip at a time and moves to the next every `tip_interval_seconds` (default 15).
-An empty list (`footer_tips = []`) turns tips off. If you upgrade with a customized footer, tips start off and your footer stays as it is.
+An empty list (`footer_tips = []`) turns tips off. A new config starts with sample tips for commands from other mods, such as
+`/rtp` and `/bal`, so replace the ones your server does not have.
+If you upgrade with a customized footer, tips start off and your footer stays as it is.
 
 ## Network Players
 
 Servers on the same machine can show each other's players in the vanilla tab list, as subtle entries such as
-`[Mons] PlayerName`. An entry disappears when that player leaves or their server goes offline. These entries are virtual:
+`[Creative] PlayerName`. An entry disappears when that player leaves or their server goes offline. These entries are virtual:
 the players are not connected to the local server.
 
 To turn this on, create `config/bettertablist.json` yourself; the mod does not generate it. Sync is off when the file is missing or
 `listenPort` is `0`.
 
-Example for ATM10 and All The Mons, each listening on its own port and polling the other.
+This example links a survival and a creative server. Each listens on its own free port and asks the other for its players.
+Replace the token with your own long random text, the same on both servers.
 
-ATM10:
+Survival server:
 
 ```json
 {
   "peerSync": {
-    "serverName": "All The Mods 10",
-    "serverTag": "[ATM10]",
+    "serverName": "Survival",
+    "serverTag": "[Survival]",
     "listenPort": 25610,
     "peers": ["http://127.0.0.1:25611/players"],
     "syncToken": "replace-with-a-long-random-secret",
@@ -138,13 +201,13 @@ ATM10:
 }
 ```
 
-All The Mons:
+Creative server:
 
 ```json
 {
   "peerSync": {
-    "serverName": "All The Mons",
-    "serverTag": "[Mons]",
+    "serverName": "Creative",
+    "serverTag": "[Creative]",
     "listenPort": 25611,
     "peers": ["http://127.0.0.1:25610/players"],
     "syncToken": "replace-with-a-long-random-secret",
@@ -155,12 +218,13 @@ All The Mons:
 
 | Setting | Meaning |
 |---|---|
-| `serverName` | Full name of this server |
-| `serverTag` | Short name shown in brackets before this server's players on other servers |
-| `listenPort` | Port for this server's `/players` endpoint; `0` disables it |
-| `peers` | Full URLs of the other servers, including `/players` |
-| `syncToken` | Optional shared secret, the same on every server. Without it, any program on the machine can read the player list |
-| `pollIntervalSeconds` | Seconds between polls (default 5) |
+| `peerSync` | Holds all the settings below |
+| `serverName` | Full name of this server. Required when sync is on |
+| `serverTag` | Short name shown in brackets before this server's players on other servers. Required when sync is on |
+| `listenPort` | Free port for this server's `/players` endpoint, not your Minecraft port. `0` turns sync off |
+| `peers` | Addresses of the other servers, as `http://127.0.0.1:<their listenPort>/players`. Only addresses on this machine are accepted |
+| `syncToken` | Optional shared secret without spaces, the same on every server. Without it, any program on the machine can read the player list |
+| `pollIntervalSeconds` | Seconds between polls, 1 to 3600 (default 5) |
 
 With `sort_mode = "RANK"`, local and remote players share one list in the same rank order. Servers on an older
 version do not send ranks, so their players are listed with everyone else until you update that server.
@@ -171,11 +235,11 @@ version do not send ranks, so their players are listed with everyone else until 
 ```toml
 [appearance]
 name_formatting_provider = "FTB"
-display_name_format = "&8[ATM10] &r{display_name} &7#AFK"
-# With "LP": "&8[ATM10] &r{rank_prefix}&f{name} &7#AFK"
+display_name_format = "&8[Survival] &r{display_name} &7#AFK"
+# With "LP": "&8[Survival] &r{rank_prefix}&f{name} &7#AFK"
 ```
 
-Run `/tablist reload` on each server after editing; this also restarts the listener. To test ATM10's endpoint from the same machine (leave out the header if you set no token):
+Run `/tablist reload` on each server after editing; this also restarts the listener. To test the survival server's endpoint from the same machine (leave out the header if you set no token):
 
 ```sh
 curl -H "Authorization: Bearer replace-with-a-long-random-secret" http://127.0.0.1:25610/players
@@ -191,7 +255,7 @@ curl -H "Authorization: Bearer replace-with-a-long-random-secret" http://127.0.0
 
 ## Placeholders
 
-**Header, footer and names**
+These work in the header, footer, tips and names:
 
 | Placeholder | Shows |
 |---|---|
@@ -202,6 +266,11 @@ curl -H "Authorization: Bearer replace-with-a-long-random-secret" http://127.0.0
 | `#TPS`, `#MSPT`, `#CPU` | Server performance (`#CTPS`, `#CMSPT`, `#CCPU` are color-coded) |
 | `#MEMORY`, `#UPTIME`, `#DATE`, `#TIME` | Memory, uptime, date and time |
 | `#TPS_1M`, `#TPS_5M`, `#MSPT_P95` | spark statistics (`#C...` for color) |
+| `{name}`, `{ping}`, `{gamemode}` | Player name, ping, game mode |
+| `{world}`, `{dimension}`, `{health}` | Dimension name, dimension symbol, health |
+| `{rank}`, `{rank_prefix}` | Rank and rank prefix from FTB Ranks or LuckPerms |
+| `{prefix}`, `{suffix}`, `{primary_group}` | LuckPerms prefix, suffix and primary group |
+| `{playtime}` | Whole hours played, such as `12h` |
 | `{balance}`, `{balance_formatted}` | SimpleEconomy balance (raw or with currency) |
 | `{level}`, `{xp}`, `{star}`, `{title}`, `{badge}` | Better Leveling values |
 | `{network_online}` | Local players plus visible remote players |
@@ -209,8 +278,7 @@ curl -H "Authorization: Bearer replace-with-a-long-random-secret" http://127.0.0
 
 SimpleEconomy and Better Leveling placeholders are empty when that mod is not installed.
 
-**Names only** (`display_name_format`): `{name}`, `{rank}`, `{prefix}`, `{suffix}`, `{primary_group}`, `{dimension}`,
-`{health}`, `{world}`, `{ping}`, `{gamemode}`, `{rank_prefix}` and `{display_name}` (your FTB Ranks name format).
+`{display_name}` works only in `display_name_format`. It is your FTB Ranks name format, or the plain name without one.
 
 `{prefix}`, `{suffix}` and `{primary_group}` need the `LP` provider. With `FTB`, a rank's `ftbranks.name_format`
 replaces your format unless it contains `{display_name}`.
@@ -246,6 +314,24 @@ insanium_essence = ["#FF4F93", "#7E5CFF"]
 - **Overhead name tags:** these use teams managed by Better TabList, even with `sort_mode = "NONE"`. Players already in
   another mod's or your own scoreboard team stay in it, so only their overhead label is left unchanged.
 
+## FAQ
+
+**Do players need to install anything?**
+No. The mod runs on the server only.
+
+**My changes do not show up.**
+Run `/tablist reload` in game. If it fails, hover over the red error message to see the reason. Your previous settings stay
+active until the file is valid. Fix mistakes before restarting, because the server cannot start with an invalid file.
+
+**`{prefix}` is empty.**
+Install LuckPerms, set `name_formatting_provider = "LP"` and check that the player's group has a prefix.
+
+**`#TPS_1M`, `#TPS_5M` or `#MSPT_P95` shows `N/A`.**
+These need the spark mod and `metrics_provider = "SPARK"`.
+
+**The footer mentions commands my server does not have.**
+Those are the sample tips. Edit `footer_tips`, or set it to `[]`.
+
 ## Support
 
 Bug reports and ideas go to the [issue tracker](https://github.com/sennecools/Better-TabList/issues). Please include your
@@ -264,6 +350,8 @@ Part of a small set of server-side mods that work alone and pick each other up w
 Made by **sennecools** and **NeofastFTL**. LuckPerms support, dimension and health display and performance metric work
 is based on code by [MihailDenisov](https://github.com/MihailDenisov/Better-TabList/tree/LPintegration).
 Inspired by [Tab List](https://modrinth.com/mod/tab-list).
+
+The Fabric JARs include [Night Config](https://github.com/TheElectronWill/night-config), which has its own license, LGPL-3.0.
 
 <!-- modrinth-end -->
 
