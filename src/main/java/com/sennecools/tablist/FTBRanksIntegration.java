@@ -8,6 +8,7 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -114,6 +115,36 @@ final class FTBRanksIntegration {
         } catch (Throwable t) {
             return fail(t, 0);
         }
+    }
+
+    /** The best tier among the active ranks, so an unknown rank never hides a known one. */
+    int rankTier(ServerPlayer player) {
+        try {
+            int best = RankOrder.DEFAULT;
+            for (Object rank : (List<?>) activeRanks.invoke(player)) {
+                best = Math.min(best, tierOf(rank));
+            }
+            return best;
+        } catch (Throwable t) {
+            return fail(t, RankOrder.DEFAULT);
+        }
+    }
+
+    /** Without a rank id a known rank name decides, then the exact power. */
+    private int tierOf(Object rank) throws Throwable {
+        int power = (int) rankPower.invoke(rank);
+        String id = rankFormats == null ? null : (String) rankFormats.id().invoke(rank);
+        if (id != null) return RankOrder.tier(id, power, false);
+        int named = RankOrder.tier(idFromName((String) rankName.invoke(rank)), power, false);
+        return named != RankOrder.DEFAULT ? named : RankOrder.tier(null, power, false);
+    }
+
+    /** Turns a display name such as "&a[Inferium Essence]" into "inferium_essence". */
+    private static String idFromName(String name) {
+        return name.replaceAll("(?i)[&\u00A7](?:#[0-9a-f]{6}|[0-9a-fk-or])", "")
+                .toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", "_")
+                .replaceAll("^_|_$", "");
     }
 
     private <T> T fail(Throwable t, T fallback) {

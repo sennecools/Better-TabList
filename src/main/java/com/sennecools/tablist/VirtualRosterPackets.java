@@ -95,7 +95,7 @@ final class VirtualRosterPackets {
         }
     }
 
-    private static String profileName(String name) {
+    static String profileName(String name) {
         return name.length() <= MAX_PROFILE_NAME_LENGTH ? name : name.substring(0, MAX_PROFILE_NAME_LENGTH);
     }
 }

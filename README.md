@@ -47,8 +47,8 @@ Better TabList replaces the vanilla tab list with animated headers and footers, 
 
 ## Optional Integrations
 
-- **LuckPerms:** prefixes, suffixes, groups and sorting by group weight.
-- **FTB Ranks:** rank prefixes, rank names, name formats and sorting by rank power.
+- **LuckPerms:** prefixes, suffixes, groups and sorting by rank when FTB Ranks has none.
+- **FTB Ranks:** rank prefixes, rank names, name formats and sorting by rank.
 - **spark:** rolling TPS and MSPT statistics.
 - **[SimpleEconomy](https://modrinth.com/mod/simple-economies):** player balances.
 - **[Better Leveling](https://github.com/sennecools/Better-Leveling):** level, XP, star, title and badge.
@@ -79,6 +79,18 @@ Ready-made examples: [gradient showcase](https://github.com/sennecools/Better-Ta
 [survival status](https://github.com/sennecools/Better-TabList/blob/main/docs/examples/survival-status.toml),
 [animated minimal](https://github.com/sennecools/Better-TabList/blob/main/docs/examples/animated-minimal.toml) and
 [integrated server](https://github.com/sennecools/Better-TabList/blob/main/docs/examples/integrated-server.toml).
+
+### Rank order
+
+`sort_mode = "RANK"` lists players from highest to lowest rank: owner, admin, moderator, insanium, supremium,
+imperium, tertium, prudentium, inferium, players with an equipped Wardrobe title (such as Mythic or Champion), badge or
+name gradient, then everyone else. Players with the same rank are sorted by name, ignoring upper and lower case. IDs
+ending in `_essence`, such as `insanium_essence`, count as the same rank.
+
+FTB Ranks is used first. When a player has no FTB rank from this list, their LuckPerms groups are used, including inherited
+ones. `name_formatting_provider` does not affect sorting, so this also works with `NONE`.
+
+Players already in another mod's or your own scoreboard team stay in it, so they are not sorted by rank.
 
 ### Colors
 
@@ -149,6 +161,19 @@ All The Mons:
 | `peers` | Full URLs of the other servers, including `/players` |
 | `syncToken` | Optional shared secret, the same on every server. Without it, any program on the machine can read the player list |
 | `pollIntervalSeconds` | Seconds between polls (default 5) |
+
+With `sort_mode = "RANK"`, local and remote players share one list in the same rank order. Servers on an older
+version do not send ranks, so their players are listed with everyone else until you update that server.
+
+`serverTag` only labels your players on other servers. To show a tag before the rank on this server too, add it to
+`display_name_format` in `config/tablist.toml`:
+
+```toml
+[appearance]
+name_formatting_provider = "FTB"
+display_name_format = "&8[ATM10] &r{display_name} &7#AFK"
+# With "LP": "&8[ATM10] &r{rank_prefix}&f{name} &7#AFK"
+```
 
 Run `/tablist reload` on each server after editing; this also restarts the listener. To test ATM10's endpoint from the same machine (leave out the header if you set no token):
 

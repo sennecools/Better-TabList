@@ -56,8 +56,8 @@ public class TabListNeoForge {
     @SubscribeEvent(priority = EventPriority.LOW)
     public void onNameFormat(PlayerEvent.NameFormat event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            event.setDisplayname(RankChat.format(event.getDisplayname(),
-                    TabListVariables.rankGradient(player), updater.ownsTeam(player)));
+            var gradient = TabListVariables.rankGradient(player);
+            event.setDisplayname(RankChat.format(event.getDisplayname(), gradient, updater.teamShowsRank(player, gradient)));
         }
     }
 

@@ -100,10 +100,10 @@ public class TabListConfig {
                     "Delay in SECONDS before the next footer tip. Range: 1-3600. Default: 15.");
             needsSave |= setDefaultIfMissing(config, "appearance.name_formatting_provider", defaultProvider,
                     """
-                    Choose ONE optional integration for name formatting and rank sorting:
+                    Choose ONE optional integration for name formatting:
                     "NONE" = use display_name_format without rank integration.
                     "FTB"  = use FTB Ranks; ftbranks.name_format overrides display_name_format when set.
-                    "LP"   = use LuckPerms prefixes, suffixes, primary groups, and inherited group weights.
+                    "LP"   = use LuckPerms prefixes, suffixes, and primary groups.
                     Install the chosen integration separately. Without it, names still work.
                     The default is FTB for compatibility with older configs.
                     """.stripTrailing());
@@ -137,8 +137,11 @@ public class TabListConfig {
             needsSave |= setDefaultIfMissing(config, "sorting.sort_mode", "NONE",
                     """
                     "NONE" = leave ordering alone. "ALPHABETICAL" = sort by player name.
-                    "RANK" = highest FTB rank power or LuckPerms inherited group weight first,
-                    then alphabetically. Select FTB or LP in name_formatting_provider above.
+                    "RANK" = owner, admin, moderator, insanium, supremium, imperium, tertium, prudentium,
+                    inferium, players with an equipped Wardrobe title, badge or name gradient, then everyone
+                    else; alphabetical within each rank. IDs like insanium_essence count as the same rank.
+                    FTB Ranks is used first, then LuckPerms groups if no FTB rank is in this list.
+                    name_formatting_provider does not affect sorting; this also works with "NONE" there.
                     Players already on another scoreboard team stay on that team.
                     """.stripTrailing());
 

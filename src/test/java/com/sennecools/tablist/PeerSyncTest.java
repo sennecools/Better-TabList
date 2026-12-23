@@ -80,6 +80,18 @@ class PeerSyncTest {
     }
 
     @Test
+    void rankTiersRoundTripBetweenPeers() throws Exception {
+        PeerSnapshot.Player owner = new PeerSnapshot.Player(ALEX.uuid(), "Alex", 12, null, null, "", 0, 0);
+        PeerSnapshot.Player inferium = new PeerSnapshot.Player(SAM.uuid(), "Sam", 3, null, null, "", 0, 8);
+        int port = freePort();
+        serve("Creative", port, "").publish(List.of(owner, inferium));
+
+        PeerSync poller = poll("", port);
+
+        await(() -> poller.snapshots().get(0).players().equals(List.of(owner, inferium)));
+    }
+
+    @Test
     void omitsAbsentTextureFieldsFromJson() throws Exception {
         int port = freePort();
         serve("Survival", port, "").publish(List.of(ALEX));

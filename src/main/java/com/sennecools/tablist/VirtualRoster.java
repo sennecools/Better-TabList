@@ -19,6 +19,7 @@ import java.util.function.BiConsumer;
 public final class VirtualRoster {
 
     private Map<UUID, Entry> roster = Map.of();
+    private Map<String, Integer> rankTiers = Map.of();
     private Set<Object> syncedConnections = Set.of();
 
     public void update(List<ServerPlayer> viewers, List<PeerSnapshot> snapshots) {
@@ -31,6 +32,11 @@ public final class VirtualRoster {
 
     public int remoteCount() {
         return roster.size();
+    }
+
+    /** Rank tier per remote player, keyed by the profile name clients match against scoreboard teams. */
+    Map<String, Integer> rankTiers() {
+        return rankTiers;
     }
 
     // Keyed on the connection: it survives a respawn but is replaced on relogin, exactly like the client's tab list.
@@ -49,6 +55,7 @@ public final class VirtualRoster {
         }
 
         roster = next;
+        rankTiers = rankTiers(snapshots);
         syncedConnections = current;
         deliver(known, changes, sender);
         deliver(fresh, everything, sender);
@@ -58,6 +65,7 @@ public final class VirtualRoster {
         List<C> known = connections.stream().filter(syncedConnections::contains).toList();
         Delta removal = Delta.between(roster, Map.of());
         roster = Map.of();
+        rankTiers = Map.of();
         syncedConnections = Set.of();
         deliver(known, removal, sender);
     }
@@ -75,6 +83,18 @@ public final class VirtualRoster {
             }
         }
         return entries;
+    }
+
+    private static Map<String, Integer> rankTiers(List<PeerSnapshot> snapshots) {
+        Map<String, Integer> tiers = new LinkedHashMap<>();
+        for (PeerSnapshot snapshot : snapshots) {
+            for (PeerSnapshot.Player player : snapshot.players()) {
+                // Also replaces a null, so a known tier wins over a legacy peer listing the same name.
+                tiers.putIfAbsent(VirtualRosterPackets.profileName(player.name()), player.rankTier());
+            }
+        }
+        tiers.replaceAll((name, tier) -> Objects.requireNonNullElse(tier, RankOrder.DEFAULT));
+        return tiers;
     }
 
     private static <C> void deliver(List<C> connections, Delta delta, BiConsumer<List<C>, Delta> sender) {

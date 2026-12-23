@@ -18,8 +18,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,7 +52,8 @@ class SortingTeamLifecycleTest {
     private final TabListUpdater previousUpdater = TabListUpdater.INSTANCE;
 
     private final Map<UUID, RankGradient> gradients = new HashMap<>();
-    private final Map<UUID, Integer> rankPowers = new HashMap<>();
+    private final Map<UUID, Integer> rankTiers = new HashMap<>();
+    private final Map<ServerPlayer, String> names = new HashMap<>();
     private final List<ServerPlayer> online = new ArrayList<>();
     private final List<List<ServerPlayer>> chatRefreshes = new ArrayList<>();
 
@@ -83,8 +86,8 @@ class SortingTeamLifecycleTest {
         TabListConfig.rankGradients = ENABLED;
         variables = mockStatic(TabListVariables.class, invocation -> switch (invocation.getMethod().getName()) {
             case "rankGradient" -> gradients.get(invocation.getArgument(0, ServerPlayer.class).getUUID());
-            case "getPlayerRankPower" ->
-                    rankPowers.getOrDefault(invocation.getArgument(0, ServerPlayer.class).getUUID(), 0);
+            case "getPlayerRankTier" ->
+                    rankTiers.getOrDefault(invocation.getArgument(0, ServerPlayer.class).getUUID(), 10);
             default -> invocation.callRealMethod();
         });
     }
@@ -158,13 +161,13 @@ class SortingTeamLifecycleTest {
     void prefixesFollowPlayersWhenTheRankOrderChanges() {
         TabListConfig.sortMode = "RANK";
         gradients.putAll(Map.of(alex.getUUID(), ADMIN, sam.getUUID(), OWNER));
-        rankPowers.putAll(Map.of(alex.getUUID(), 10, sam.getUUID(), 20));
+        rankTiers.putAll(Map.of(alex.getUUID(), 1, sam.getUUID(), 0));
         update();
         assertTeam(sam, "tl_00001", OWNER.component());
         assertTeam(alex, "tl_00002", ADMIN.component());
         forgetUpdates();
 
-        rankPowers.put(alex.getUUID(), 30);
+        rankTiers.putAll(Map.of(alex.getUUID(), 0, sam.getUUID(), 1));
         update();
 
         assertTeam(alex, "tl_00001", ADMIN.component());
@@ -302,6 +305,190 @@ class SortingTeamLifecycleTest {
         assertEquals(List.of(List.of(alex)), chatRefreshes);
     }
 
+    @Test
+    void mergesLocalAndRemotePlayersIntoTheExactTierOrder() {
+        TabListConfig.sortMode = "RANK";
+        online.clear();
+        List<String> expected = List.of("Zoe", "Yan", "Xena", "Walt", "Vic", "Uma", "Tom", "Sue", "Rob", "Quinn", "Pia");
+        List<PeerSnapshot.Player> remote = new ArrayList<>();
+        for (int tier = 0; tier < expected.size(); tier++) {
+            if (tier % 2 == 0) {
+                online.add(0, rankedPlayer(expected.get(tier), tier));
+            } else {
+                remote.add(0, remote(expected.get(tier), tier));
+            }
+        }
+        seedRemote(remote.toArray(PeerSnapshot.Player[]::new));
+
+        update();
+
+        assertDisplayed("Zoe", "Yan", "Xena", "Walt", "Vic", "Uma", "Tom", "Sue", "Rob", "Quinn", "Pia");
+    }
+
+    @Test
+    void mergedPlayersOfOneTierAreAlphabeticalIgnoringCase() {
+        TabListConfig.sortMode = "RANK";
+        rankTiers.putAll(Map.of(alex.getUUID(), 3, sam.getUUID(), 3));
+        seedRemote(remote("bob", 3), remote("Zed", 3), remote("aaron", 3), remote("Tia", 0));
+
+        update();
+
+        assertDisplayed("Tia", "aaron", "Alex", "bob", "Sam", "Zed");
+    }
+
+    @Test
+    void remotePlayersFromALegacyPeerSortAsDefault() {
+        TabListConfig.sortMode = "RANK";
+        rankTiers.put(alex.getUUID(), 10);
+        rankTiers.put(sam.getUUID(), 9);
+        seedRemote(new PeerSnapshot.Player(uuid("Aaron"), "Aaron", 1), remote("Tia", 8));
+
+        update();
+
+        assertDisplayed("Tia", "Sam", "Aaron", "Alex");
+    }
+
+    @Test
+    void arrivingPlayerKeepsTheirRankUntilTheRemoteTeamShowsIt() {
+        TabListConfig.sortMode = "RANK";
+        seedRemote(remote("Tia", 0));
+        update();
+        forgetUpdates();
+
+        ServerPlayer tia = player("Tia");
+        gradients.put(tia.getUUID(), OWNER);
+        rankTiers.put(tia.getUUID(), 0);
+        assertTrue(updater.ownsTeam(tia));
+        assertFalse(updater.teamShowsRank(tia, OWNER));
+
+        online.add(tia);
+        update();
+        assertTrue(updater.teamShowsRank(tia, OWNER));
+        assertEquals(List.of(List.of(tia)), chatRefreshes);
+    }
+
+    @Test
+    void remoteTierChangesAndDeparturesReorderTheMergedList() {
+        TabListConfig.sortMode = "RANK";
+        rankTiers.putAll(Map.of(alex.getUUID(), 1, sam.getUUID(), 5));
+        seedRemote(remote("Tia", 10));
+        update();
+        assertDisplayed("Alex", "Sam", "Tia");
+
+        seedRemote(remote("Tia", 0));
+        update();
+        assertDisplayed("Tia", "Alex", "Sam");
+
+        seedRemote();
+        update();
+        assertDisplayed("Alex", "Sam");
+        assertNull(scoreboard.getPlayersTeam("Tia"));
+        assertEquals(2, scoreboard.getTeamNames().size());
+    }
+
+    @Test
+    void unchangedMergedUpdatesBroadcastNothing() {
+        TabListConfig.sortMode = "RANK";
+        gradients.put(alex.getUUID(), OWNER);
+        seedRemote(remote("Tia", 0), remote("Bob", 10));
+        update();
+        forgetUpdates();
+
+        update();
+
+        verify(playerList, never()).broadcastAll(any());
+        assertEquals(List.of(), chatRefreshes);
+    }
+
+    @Test
+    void remoteTeamsUseTheShortenedPacketProfileName() {
+        TabListConfig.sortMode = "RANK";
+        seedRemote(remote("ANameLongerThanSixteen", 0));
+
+        update();
+
+        assertDisplayed("ANameLongerThanS", "Alex", "Sam");
+        assertNull(scoreboard.getPlayersTeam("ANameLongerThanSixteen"));
+    }
+
+    @Test
+    void anExternalTeamOfARemoteNameIsNeverModified() {
+        TabListConfig.sortMode = "RANK";
+        PlayerTeam external = scoreboard.addPlayerTeam("pvp");
+        scoreboard.addPlayerToTeam("Tia", external);
+        seedRemote(remote("Tia", 0));
+
+        update();
+
+        assertSame(external, scoreboard.getPlayersTeam("Tia"));
+        assertEquals(Set.of("Tia"), Set.copyOf(external.getPlayers()));
+        assertDisplayed("Alex", "Sam");
+    }
+
+    @Test
+    void aPlayerListedLocallyAndRemotelyKeepsTheLocalTeam() {
+        TabListConfig.sortMode = "RANK";
+        rankTiers.putAll(Map.of(alex.getUUID(), 5, sam.getUUID(), 1));
+        gradients.put(alex.getUUID(), OWNER);
+        seedRemote(remote("Alex", 0));
+
+        update();
+
+        assertDisplayed("Sam", "Alex");
+        assertEquals(OWNER.component(), teamOf(alex).getPlayerPrefix());
+        forgetUpdates();
+        update();
+        verify(playerList, never()).broadcastAll(any());
+    }
+
+    @Test
+    void stoppingRemovesRemoteTeams() {
+        TabListConfig.sortMode = "RANK";
+        seedRemote(remote("Tia", 0));
+        update();
+
+        updater.onServerStopping(server);
+
+        assertEquals(Set.of(), Set.copyOf(scoreboard.getTeamNames()));
+    }
+
+    // Clients order the tab list by team name first and profile name second.
+    private void assertDisplayed(String... expected) {
+        List<String> displayed = new ArrayList<>(List.of(expected));
+        for (String name : expected) {
+            PlayerTeam team = scoreboard.getPlayersTeam(name);
+            assertTrue(team != null && team.getName().startsWith("tl_"), name + " has no sorting team");
+        }
+        displayed.sort(Comparator.comparing((String name) -> scoreboard.getPlayersTeam(name).getName())
+                .thenComparing(String.CASE_INSENSITIVE_ORDER));
+        assertEquals(List.of(expected), displayed);
+    }
+
+    private ServerPlayer rankedPlayer(String name, int tier) {
+        ServerPlayer player = player(name);
+        rankTiers.put(player.getUUID(), tier);
+        return player;
+    }
+
+    private void seedRemote(PeerSnapshot.Player... players) {
+        try {
+            Field field = TabListUpdater.class.getDeclaredField("virtualRoster");
+            field.setAccessible(true);
+            ((VirtualRoster) field.get(updater)).update(List.of(),
+                    List.of(new PeerSnapshot("lobby", "Lobby", List.of(players))));
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private static PeerSnapshot.Player remote(String name, int tier) {
+        return new PeerSnapshot.Player(uuid(name), name, 1, null, null, "", 0, tier);
+    }
+
+    private static UUID uuid(String name) {
+        return UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8));
+    }
+
     private void update() {
         updater.updateSorting(server, players -> chatRefreshes.add(List.copyOf(players)));
     }
@@ -334,12 +521,13 @@ class SortingTeamLifecycleTest {
     }
 
     private String nameOf(ServerPlayer player) {
-        return player == alex ? "Alex" : "Sam";
+        return names.get(player);
     }
 
     private ServerPlayer player(String name) {
-        UUID uuid = UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8));
+        UUID uuid = uuid(name);
         ServerPlayer player = mock(ServerPlayer.class);
+        names.put(player, name);
         when(player.getUUID()).thenReturn(uuid);
         when(player.getGameProfile()).thenReturn(new GameProfile(uuid, name));
         ServerLevel level = mock(ServerLevel.class);

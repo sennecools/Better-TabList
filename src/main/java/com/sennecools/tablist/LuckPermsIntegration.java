@@ -58,6 +58,21 @@ public final class LuckPermsIntegration {
                 .orElse(0);
     }
 
+    static int getGroupTier(ServerPlayer player) {
+        return getGroupTier(player.getUUID());
+    }
+
+    /** The best tier among the inherited groups, or the default tier when none is known. */
+    static int getGroupTier(UUID playerId) {
+        User user = getUser(playerId);
+        if (user == null) return RankOrder.DEFAULT;
+
+        return user.getInheritedGroups(user.getQueryOptions()).stream()
+                .mapToInt(group -> RankOrder.tier(group.getName(), group.getWeight().orElse(0), false))
+                .min()
+                .orElse(RankOrder.DEFAULT);
+    }
+
     public record PlayerMetaData(String prefix, String suffix, String primaryGroup) {
     }
 }

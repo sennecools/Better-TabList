@@ -1,11 +1,13 @@
 package com.sennecools.tablist;
 
+import com.sennecools.tablist.platform.Services;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -24,16 +26,25 @@ final class BetterLevelingIntegration {
     private final MethodHandle star;
     private final MethodHandle title;
     private final MethodHandle badge;
+    private final MethodHandle nameGradientRgb;
     private final AtomicBoolean failureLogged = new AtomicBoolean();
 
     private BetterLevelingIntegration(MethodHandle getProgressionView, MethodHandle level, MethodHandle xp,
-                                      MethodHandle star, MethodHandle title, MethodHandle badge) {
+                                      MethodHandle star, MethodHandle title, MethodHandle badge,
+                                      MethodHandle nameGradientRgb) {
         this.getProgressionView = getProgressionView;
         this.level = level;
         this.xp = xp;
         this.star = star;
         this.title = title;
         this.badge = badge;
+        this.nameGradientRgb = nameGradientRgb;
+    }
+
+    /** Whether the player has a title, badge or name gradient equipped; false without a usable Better Leveling. */
+    static boolean hasCosmetic(UUID playerId) {
+        Progress progress = Loaded.INSTANCE == null ? null : Loaded.INSTANCE.progress(playerId);
+        return progress != null && progress.hasCosmetic();
     }
 
     static BetterLevelingIntegration load(ClassLoader loader) {
@@ -47,7 +58,8 @@ final class BetterLevelingIntegration {
                     accessor(lookup, view, "xp", long.class),
                     accessor(lookup, view, "star", int.class),
                     accessor(lookup, view, "title", Optional.class),
-                    accessor(lookup, view, "badge", Optional.class));
+                    accessor(lookup, view, "badge", Optional.class),
+                    optionalAccessor(lookup, view, "nameGradientRgb", List.class));
         } catch (ReflectiveOperationException | LinkageError e) {
             LOGGER.warn("Better Leveling is loaded but its API is incompatible; progression placeholders stay empty", e);
             return null;
@@ -58,6 +70,16 @@ final class BetterLevelingIntegration {
             throws ReflectiveOperationException {
         return lookup.findVirtual(view, name, MethodType.methodType(type))
                 .asType(MethodType.methodType(type, Object.class));
+    }
+
+    /** Null when an older Better Leveling API does not have the accessor yet. */
+    private static MethodHandle optionalAccessor(MethodHandles.Lookup lookup, Class<?> view, String name, Class<?> type)
+            throws ReflectiveOperationException {
+        try {
+            return accessor(lookup, view, name, type);
+        } catch (NoSuchMethodException e) {
+            return null;
+        }
     }
 
     Progress progress(UUID player) {
@@ -119,6 +141,22 @@ final class BetterLevelingIntegration {
             return text(badge);
         }
 
+        boolean hasCosmetic() {
+            return title() != null || badge() != null || hasNameGradient();
+        }
+
+        private boolean hasNameGradient() {
+            if (nameGradientRgb == null) {
+                return false;
+            }
+            try {
+                return !((List<?>) nameGradientRgb.invokeExact(view)).isEmpty();
+            } catch (Throwable t) {
+                fail(t);
+                return false;
+            }
+        }
+
         private String text(MethodHandle accessor) {
             try {
                 Optional<?> value = (Optional<?>) accessor.invokeExact(view);
@@ -127,5 +165,10 @@ final class BetterLevelingIntegration {
                 return fail(t);
             }
         }
+    }
+
+    private static final class Loaded {
+        static final BetterLevelingIntegration INSTANCE = Services.PLATFORM.isModLoaded(MOD_ID)
+                ? load(BetterLevelingIntegration.class.getClassLoader()) : null;
     }
 }

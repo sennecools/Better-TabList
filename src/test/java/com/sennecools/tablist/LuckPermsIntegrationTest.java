@@ -79,4 +79,35 @@ class LuckPermsIntegrationTest {
             verify(user).getInheritedGroups(options);
         }
     }
+
+    @Test
+    void groupTierIsTheBestAmongInheritedGroups() {
+        LuckPerms api = mock(LuckPerms.class);
+        UserManager users = mock(UserManager.class);
+        User user = mock(User.class);
+        QueryOptions options = mock(QueryOptions.class);
+        Group custom = group("builder", OptionalInt.of(5000));
+        Group inferium = group("inferium", OptionalInt.empty());
+        Group moderator = group("mod", OptionalInt.of(10));
+        when(api.getUserManager()).thenReturn(users);
+        when(user.getQueryOptions()).thenReturn(options);
+        when(user.getInheritedGroups(options))
+                .thenReturn(List.of(custom, inferium, moderator), List.of(custom), List.of());
+
+        try (var provider = mockStatic(LuckPermsProvider.class)) {
+            provider.when(LuckPermsProvider::get).thenReturn(api);
+            assertEquals(10, LuckPermsIntegration.getGroupTier(playerId));
+            when(users.getUser(playerId)).thenReturn(user);
+            assertEquals(2, LuckPermsIntegration.getGroupTier(playerId));
+            assertEquals(10, LuckPermsIntegration.getGroupTier(playerId));
+            assertEquals(10, LuckPermsIntegration.getGroupTier(playerId));
+        }
+    }
+
+    private static Group group(String name, OptionalInt weight) {
+        Group group = mock(Group.class);
+        when(group.getName()).thenReturn(name);
+        when(group.getWeight()).thenReturn(weight);
+        return group;
+    }
 }

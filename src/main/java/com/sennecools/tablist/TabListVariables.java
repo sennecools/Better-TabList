@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -286,14 +287,18 @@ public class TabListVariables {
         return "";
     }
 
-    static int getPlayerRankPower(ServerPlayer player) {
-        if (TabListConfig.nameFormattingProvider == NameFormattingProvider.LP && isLuckPermsLoaded()) {
-            return LuckPermsIntegration.getGroupWeight(player);
-        }
-        if (TabListConfig.nameFormattingProvider == NameFormattingProvider.FTB && FTBRanks.INSTANCE != null) {
-            return FTBRanks.INSTANCE.rankPower(player);
-        }
-        return 0;
+    /** The player's {@link RankOrder} tier; Wardrobe cosmetics only count for players without a known rank. */
+    static int getPlayerRankTier(ServerPlayer player) {
+        int tier = rankTier(FTBRanks.INSTANCE, player,
+                () -> isLuckPermsLoaded() ? LuckPermsIntegration.getGroupTier(player) : RankOrder.DEFAULT);
+        return tier != RankOrder.DEFAULT ? tier
+                : RankOrder.tier(null, 0, BetterLevelingIntegration.hasCosmetic(player.getUUID()));
+    }
+
+    /** A known FTB Ranks rank wins; LuckPerms is only asked when there is none. */
+    static int rankTier(FTBRanksIntegration ftbRanks, ServerPlayer player, IntSupplier luckPermsTier) {
+        int tier = ftbRanks == null ? RankOrder.DEFAULT : ftbRanks.rankTier(player);
+        return tier == RankOrder.DEFAULT ? luckPermsTier.getAsInt() : tier;
     }
 
     private static final class OptionalPlaceholders {

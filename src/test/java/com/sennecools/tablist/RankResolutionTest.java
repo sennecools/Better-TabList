@@ -141,6 +141,59 @@ class RankResolutionTest {
         assertEquals("", TabListVariables.peerPrefix(player));
     }
 
+    @Test
+    void aNamedFtbRankDecidesTheTierWithoutAskingLuckPerms() {
+        try (var api = ranks(INFERIUM, rank("builder", null), rank("inferium_essence", INFERIUM))) {
+            assertEquals(8, TabListVariables.rankTier(ftbRanks, player, () -> fail("LuckPerms must not be asked")));
+        }
+    }
+
+    @Test
+    void vipNeverTakesTheTierOfTheEssenceRankWithTheSamePower() {
+        Rank member = poweredRank("member", 1);
+        Rank vip = poweredRank("vip", 50);
+        Rank inferium = poweredRank("inferium_essence", 20);
+        Rank imperium = poweredRank("imperium_essence", 50);
+        try (var api = ranks(null, vip, member)) {
+            assertEquals(10, TabListVariables.rankTier(ftbRanks, player, () -> 10));
+        }
+        try (var api = ranks(null, vip, inferium, member)) {
+            assertEquals(8, TabListVariables.rankTier(ftbRanks, player, () -> 10));
+        }
+        try (var api = ranks(null, vip, imperium, member)) {
+            assertEquals(5, TabListVariables.rankTier(ftbRanks, player, () -> 10));
+        }
+    }
+
+    @Test
+    void anFtbStaffRankWinsOverATitleThatSetsTheNameFormat() {
+        String title = "&d[Champion] &f{name}";
+        try (var api = ranks(title, rank("champion", title), rank("owner", null))) {
+            assertEquals(0, TabListVariables.rankTier(ftbRanks, player, () -> 10));
+        }
+    }
+
+    @Test
+    void luckPermsDecidesTheTierWhenFtbHasNoNamedRank() {
+        try (var api = ranks(null, rank("member", null))) {
+            assertEquals(1, TabListVariables.rankTier(ftbRanks, player, () -> 1));
+            assertEquals(10, TabListVariables.rankTier(ftbRanks, player, () -> 10));
+        }
+        try (var api = ranks(null)) {
+            assertEquals(4, TabListVariables.rankTier(ftbRanks, player, () -> 4));
+        }
+    }
+
+    @Test
+    void luckPermsDecidesTheTierWhenFtbIsAbsentOrFails() {
+        assertEquals(2, TabListVariables.rankTier(null, player, () -> 2));
+        try (var api = mockStatic(FTBRanksAPI.class)) {
+            api.when(() -> FTBRanksAPI.getPermissionValue(player, NODE)).thenThrow(new IllegalStateException("not ready"));
+            api.when(FTBRanksAPI::manager).thenThrow(new IllegalStateException("not ready"));
+            assertEquals(2, TabListVariables.rankTier(ftbRanks, player, () -> 2));
+        }
+    }
+
     private void assertPlainInferium() {
         TabListVariables.RankPrefix prefix = ftbPrefix();
         assertNull(prefix.gradient());
@@ -168,6 +221,12 @@ class RankResolutionTest {
         Rank rank = mock(Rank.class);
         when(rank.getId()).thenReturn(id);
         when(rank.getPermission(NODE)).thenReturn(value);
+        return rank;
+    }
+
+    private static Rank poweredRank(String id, int power) {
+        Rank rank = rank(id, null);
+        when(rank.getPower()).thenReturn(power);
         return rank;
     }
 

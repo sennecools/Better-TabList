@@ -21,6 +21,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -195,7 +196,8 @@ public class TabListUpdater {
                 textures == null ? null : textures.value(),
                 textures == null ? null : textures.signature(),
                 TabListVariables.peerPrefix(player),
-                TabListVariables.playtimeHours(player));
+                TabListVariables.playtimeHours(player),
+                TabListVariables.getPlayerRankTier(player));
     }
 
     private void updateAFKTracking(MinecraftServer server) {
@@ -295,28 +297,13 @@ public class TabListUpdater {
     }
 
     // Everyone gets a team, not only prefixed players: clients list players without a team first.
-    private void assignSortingTeams(Scoreboard scoreboard, List<ServerPlayer> onlinePlayers, boolean sortByRank,
+    private void assignSortingTeams(Scoreboard scoreboard, List<ServerPlayer> players, boolean sortByRank,
                                     Map<UUID, Component> rankPrefixes) {
-        List<ServerPlayer> players = new ArrayList<>(onlinePlayers);
-        Comparator<ServerPlayer> comparator =
-                Comparator.comparing(TabListUpdater::playerName, String.CASE_INSENSITIVE_ORDER);
-        if (sortByRank) {
-            // Compute integration weights once per player, rather than on every comparison.
-            Map<UUID, Integer> rankPowers = new HashMap<>();
-            for (ServerPlayer player : players) {
-                rankPowers.put(player.getUUID(), TabListVariables.getPlayerRankPower(player));
-            }
-            comparator = Comparator.comparingInt((ServerPlayer player) -> rankPowers.get(player.getUUID()))
-                    .reversed()
-                    .thenComparing(comparator);
-        }
-        players.sort(comparator);
-
         int index = 0;
         Set<String> neededTeams = new HashSet<>();
 
-        for (ServerPlayer player : players) {
-            String playerName = playerName(player);
+        for (TeamMember member : sortedMembers(players, sortByRank, rankPrefixes)) {
+            String playerName = member.name();
             if (hasExternalTeam(scoreboard, playerName)) {
                 continue;
             }
@@ -336,9 +323,15 @@ public class TabListUpdater {
             }
 
             // Every setter call broadcasts, even when the value stays the same.
-            Component prefix = rankPrefixes.getOrDefault(player.getUUID(), Component.empty());
-            if (!prefix.equals(team.getPlayerPrefix())) {
-                team.setPlayerPrefix(prefix);
+            if (!member.prefix().equals(team.getPlayerPrefix())) {
+                team.setPlayerPrefix(member.prefix());
+            }
+
+            // Remote players leave without a logout here, so drop everyone this team no longer belongs to.
+            for (String teamPlayer : List.copyOf(team.getPlayers())) {
+                if (!teamPlayer.equals(playerName)) {
+                    scoreboard.removePlayerFromTeam(teamPlayer, team);
+                }
             }
 
             PlayerTeam currentTeam = scoreboard.getPlayersTeam(playerName);
@@ -351,6 +344,26 @@ public class TabListUpdater {
         }
 
         removeUnusedSortingTeams(scoreboard, neededTeams);
+    }
+
+    private List<TeamMember> sortedMembers(List<ServerPlayer> players, boolean sortByRank,
+                                           Map<UUID, Component> rankPrefixes) {
+        // Keyed by name because a name has one team, even when a peer still lists a player who is online here.
+        Map<String, TeamMember> members = new LinkedHashMap<>();
+        for (ServerPlayer player : players) {
+            String name = playerName(player);
+            int tier = sortByRank ? TabListVariables.getPlayerRankTier(player) : 0;
+            members.put(name, new TeamMember(name, tier,
+                    rankPrefixes.getOrDefault(player.getUUID(), Component.empty())));
+        }
+        if (sortByRank) {
+            virtualRoster.rankTiers().forEach((name, tier) ->
+                    members.putIfAbsent(name, new TeamMember(name, tier, Component.empty())));
+        }
+
+        Comparator<TeamMember> order = (left, right) ->
+                RankOrder.compare(left.tier(), left.name(), right.tier(), right.name());
+        return members.values().stream().sorted(order.thenComparing(TeamMember::name)).toList();
     }
 
     private void removeUnusedSortingTeams(Scoreboard scoreboard, Set<String> neededTeams) {
@@ -381,8 +394,19 @@ public class TabListUpdater {
     }
 
     public boolean ownsTeam(ServerPlayer player) {
+        return ownedTeam(player) != null;
+    }
+
+    public boolean teamShowsRank(ServerPlayer player, RankGradient gradient) {
+        if (gradient == null) return false;
+        // A remote team can still exist when the player joins locally, before the next sorting update.
+        PlayerTeam team = ownedTeam(player);
+        return team != null && team.getPlayerPrefix().equals(gradient.component());
+    }
+
+    private PlayerTeam ownedTeam(ServerPlayer player) {
         MinecraftServer server = server(player);
-        return server != null && ownedTeam(server.getScoreboard(), playerName(player)) != null;
+        return server == null ? null : ownedTeam(server.getScoreboard(), playerName(player));
     }
 
     private PlayerTeam ownedTeam(Scoreboard scoreboard, String playerName) {
@@ -436,5 +460,8 @@ public class TabListUpdater {
     }
 
     private record ChatName(Component prefix, boolean ownedTeam) {
+    }
+
+    private record TeamMember(String name, int tier, Component prefix) {
     }
 }

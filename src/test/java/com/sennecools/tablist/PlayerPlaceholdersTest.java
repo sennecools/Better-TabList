@@ -31,7 +31,9 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -276,6 +278,65 @@ class PlayerPlaceholdersTest {
     }
 
     @Test
+    void anyEquippedCosmeticIsDetected() throws Exception {
+        assertTrue(hasCosmetic(new Progress(1, 0L, 0, "Archmage", null)));
+        assertTrue(hasCosmetic(new Progress(1, 0L, 0, null, "*")));
+        assertTrue(hasCosmetic(new Progress(1, 0L, 0, null, null, List.of(0xFF0000, 0x0000FF))));
+        assertTrue(hasCosmetic(new Progress(1, 0L, 0, "Archmage", "*", List.of(0xFF0000))));
+    }
+
+    @Test
+    void progressWithoutEquippedCosmeticsHasNone() throws Exception {
+        assertFalse(hasCosmetic(new Progress(42, 1_234_567L, 3, null, null)));
+    }
+
+    @Test
+    void cosmeticsFollowTheRequestedPlayerWithoutReloading() throws Exception {
+        Map<UUID, Progress> players = new HashMap<>(Map.of(ALEX, new Progress(1, 0L, 0, null, null), STEVE, ALEX_PROGRESS));
+        BetterLevelingIntegration leveling = BetterLevelingIntegration.load(STUBS);
+        try (var api = installLeveling(STUBS, players)) {
+            assertFalse(leveling.progress(ALEX).hasCosmetic());
+            assertTrue(leveling.progress(STEVE).hasCosmetic());
+            assertNull(leveling.progress(UNKNOWN));
+
+            players.put(ALEX, new Progress(1, 0L, 0, null, null, List.of(0x00FF00)));
+
+            assertTrue(leveling.progress(ALEX).hasCosmetic());
+        }
+    }
+
+    @Test
+    void olderApiWithoutNameGradientKeepsProgressionTitlesAndBadges(@TempDir Path directory) throws Exception {
+        compile(directory, "com/betterleveling/api/PlayerProgressionView.java", """
+                package com.betterleveling.api;
+                public record PlayerProgressionView(int level, long xp, int star,
+                        java.util.Optional<String> title, java.util.Optional<String> badge) {
+                }
+                """);
+        compile(directory, "com/betterleveling/api/BetterLevelingAPI.java", """
+                package com.betterleveling.api;
+                public final class BetterLevelingAPI {
+                    public static java.util.Optional<PlayerProgressionView> getProgressionView(java.util.UUID player) {
+                        boolean alex = player.getLeastSignificantBits() == 1L;
+                        return java.util.Optional.of(new PlayerProgressionView(42, 7L, 3,
+                                alex ? java.util.Optional.of("Archmage") : java.util.Optional.empty(),
+                                java.util.Optional.empty()));
+                    }
+                }
+                """);
+        TrackingLoader withoutLevelingStub = new TrackingLoader(name -> name.startsWith("com.betterleveling."));
+
+        try (URLClassLoader loader = new URLClassLoader(new URL[]{directory.toUri().toURL()}, withoutLevelingStub)) {
+            BetterLevelingIntegration leveling = BetterLevelingIntegration.load(loader);
+
+            assertNotNull(leveling);
+            assertTrue(leveling.progress(ALEX).hasCosmetic());
+            assertFalse(leveling.progress(STEVE).hasCosmetic());
+            assertEquals("[||42|7|3|Archmage|]", PlayerPlaceholders.load(LEVELING::equals, loader).expand(TEMPLATE, ALEX));
+        }
+    }
+
+    @Test
     void unknownUnclosedAndOversizedBracesStayLiteral() throws Exception {
         try (var leveling = installLeveling(STUBS, Map.of(ALEX, ALEX_PROGRESS))) {
             PlayerPlaceholders placeholders = PlayerPlaceholders.load(LEVELING::equals, STUBS);
@@ -334,6 +395,12 @@ class PlayerPlaceholdersTest {
         }
     }
 
+    private static boolean hasCosmetic(Progress progress) throws Exception {
+        try (var leveling = installLeveling(STUBS, Map.of(ALEX, progress))) {
+            return BetterLevelingIntegration.load(STUBS).progress(ALEX).hasCosmetic();
+        }
+    }
+
     private static AutoCloseable installEconomy(ClassLoader loader, Map<UUID, Long> balances) throws Exception {
         return install(loader, "com.simpleeconomy.api.internal.ApiInstaller", SimpleEconomyAPI.class.getName(),
                 (proxy, method, args) -> switch (method.getName()) {
@@ -358,7 +425,7 @@ class PlayerPlaceholdersTest {
                     }
                     return Optional.of(constructor.newInstance(args[0], progress.level(), progress.xp(), 100L,
                             progress.star(), "s", Optional.ofNullable(progress.title()), Optional.ofNullable(progress.badge()),
-                            List.of(), "[s" + progress.level() + "]"));
+                            progress.gradient(), "[s" + progress.level() + "]"));
                 });
     }
 
@@ -415,7 +482,11 @@ class PlayerPlaceholdersTest {
                 "-d", directory.toString(), source.toString()));
     }
 
-    private record Progress(int level, long xp, int star, String title, String badge) {
+    private record Progress(int level, long xp, int star, String title, String badge, List<Integer> gradient) {
+
+        private Progress(int level, long xp, int star, String title, String badge) {
+            this(level, xp, star, title, badge, List.of());
+        }
     }
 
     private static final class TrackingLoader extends ClassLoader {

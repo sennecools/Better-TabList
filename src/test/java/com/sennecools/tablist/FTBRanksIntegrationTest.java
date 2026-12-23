@@ -115,6 +115,26 @@ class FTBRanksIntegrationTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "&c[Owner], 5, 0", "Moderator, 5, 2", "&#55FF55Inferium Essence, 5, 8", "Imperium, 50, 5",
+            "Team Lead, 2000, 0", "Team Lead, 1000, 1", "Team Lead, 900, 2", "Team Lead, 70, 3",
+            "Team Lead, 60, 4", "Team Lead, 40, 6", "Team Lead, 30, 7", "Team Lead, 20, 8",
+            "VIP, 50, 10", "Member, 1, 10", "Team Lead, 999, 10", "Team Lead, 100000, 10",
+    })
+    void ranksWithoutAnIdUseTheirKnownNameThenTheirExactPower(String name, int power, int tier) throws Exception {
+        Rank rank = rank(name, power);
+        assertEquals(tier, tierOf(ftbRanks, rank));
+        assertEquals(tier, tierOf(withoutRankFormats(), rank));
+    }
+
+    @Test
+    void anUnknownIdIsNotPromotedByItsNameOrPower() {
+        Rank vip = rank("Owner", 2000);
+        when(vip.getId()).thenReturn("vip");
+        assertEquals(10, tierOf(ftbRanks, vip));
+    }
+
     @Test
     void readsTheIdOfTheFirstRankThatSetsTheResolvedFormat() {
         RankManager manager = mock(RankManager.class);
@@ -128,6 +148,24 @@ class FTBRanksIntegrationTest {
             assertEquals("inferium_essence", ftbRanks.rankId(player, "&a[Inferium] &f{name}"));
             assertNull(ftbRanks.rankId(player, "&d[Personal] &f{name}"));
         }
+    }
+
+    private int tierOf(FTBRanksIntegration integration, Rank rank) {
+        RankManager manager = mock(RankManager.class);
+        when(manager.getRanks(player)).thenReturn(List.of(rank));
+        try (var api = mockStatic(FTBRanksAPI.class)) {
+            api.when(FTBRanksAPI::manager).thenReturn(manager);
+            return integration.rankTier(player);
+        }
+    }
+
+    /** The state after loading an FTB Ranks API that does not expose rank ids. */
+    private FTBRanksIntegration withoutRankFormats() throws ReflectiveOperationException {
+        FTBRanksIntegration integration = FTBRanksIntegration.load(getClass().getClassLoader());
+        var rankFormats = FTBRanksIntegration.class.getDeclaredField("rankFormats");
+        rankFormats.setAccessible(true);
+        rankFormats.set(integration, null);
+        return integration;
     }
 
     private void assertLuckPermsPrefix(FTBRanksIntegration integration) {
