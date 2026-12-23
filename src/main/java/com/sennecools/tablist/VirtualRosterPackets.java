@@ -7,6 +7,7 @@ import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
@@ -32,8 +33,8 @@ final class VirtualRosterPackets {
             packets.add(update(EnumSet.of(Action.ADD_PLAYER, Action.UPDATE_LISTED, Action.UPDATE_DISPLAY_NAME),
                     delta.added()));
         }
-        if (!delta.retagged().isEmpty()) {
-            packets.add(update(EnumSet.of(Action.UPDATE_DISPLAY_NAME), delta.retagged()));
+        if (!delta.relabeled().isEmpty()) {
+            packets.add(update(EnumSet.of(Action.UPDATE_DISPLAY_NAME), delta.relabeled()));
         }
         return packets;
     }
@@ -43,8 +44,14 @@ final class VirtualRosterPackets {
         if (!tag.startsWith("[") || !tag.endsWith("]")) {
             tag = "[" + tag + "]";
         }
-        return Component.literal(tag + " ").withStyle(ChatFormatting.DARK_GRAY)
-                .append(Component.literal(entry.name()).withStyle(ChatFormatting.GRAY));
+        MutableComponent label = Component.empty()
+                .append(Component.literal(tag + " ").withStyle(ChatFormatting.DARK_GRAY));
+        Component prefix = TabListVariables.parseColoredText(entry.prefix());
+        if (!prefix.getString().isBlank()) {
+            label.append(prefix).append(" ");
+        }
+        return label.append(Component.literal(entry.name()).withStyle(ChatFormatting.WHITE))
+                .append(Component.literal("  " + entry.playtimeHours() + "h").withStyle(ChatFormatting.GRAY));
     }
 
     // Vanilla only builds this packet from ServerPlayers, so go through its codec; the layout is equal on all targets.
@@ -69,12 +76,22 @@ final class VirtualRosterPackets {
         switch (action) {
             case ADD_PLAYER -> {
                 buffer.writeUtf(profileName(entry.name()), MAX_PROFILE_NAME_LENGTH);
-                buffer.writeVarInt(0);
+                writeProperties(buffer, entry.skin());
             }
             case UPDATE_LISTED -> buffer.writeBoolean(true);
             case UPDATE_DISPLAY_NAME -> FriendlyByteBuf.writeNullable(
                     buffer, displayName(entry), ComponentSerialization.TRUSTED_STREAM_CODEC);
             default -> throw new IllegalArgumentException("Unsupported player info action: " + action);
+        }
+    }
+
+    private static void writeProperties(RegistryFriendlyByteBuf buffer, VirtualRoster.Skin skin) {
+        buffer.writeVarInt(skin == null ? 0 : 1);
+        if (skin != null) {
+            buffer.writeUtf("textures");
+            buffer.writeUtf(skin.value());
+            buffer.writeBoolean(true);
+            buffer.writeUtf(skin.signature());
         }
     }
 

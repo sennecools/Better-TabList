@@ -1,5 +1,8 @@
 package com.sennecools.tablist;
 
+import com.mojang.authlib.GameProfile;
+import com.mojang.authlib.properties.Property;
+import com.mojang.authlib.properties.PropertyMap;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.sennecools.tablist.config.TabListConfig;
 import com.sennecools.tablist.metrics.ServerMetricsResolver;
@@ -172,12 +175,20 @@ public class TabListUpdater {
     }
 
     private static PeerSnapshot.Player toPeerPlayer(ServerPlayer player) {
+        GameProfile profile = player.getGameProfile();
         //? if >=1.21.9 {
-        /*String name = player.getGameProfile().name();*/
+        /*String name = profile.name();
+        PropertyMap properties = profile.properties();*/
         //?} else {
-        String name = player.getGameProfile().getName();
+        String name = profile.getName();
+        PropertyMap properties = profile.getProperties();
         //?}
-        return new PeerSnapshot.Player(player.getUUID(), name, TabListVariables.playerLevel(player.getUUID()));
+        Property textures = properties.get("textures").stream().findFirst().orElse(null);
+        return new PeerSnapshot.Player(player.getUUID(), name, TabListVariables.playerLevel(player.getUUID()),
+                textures == null ? null : textures.value(),
+                textures == null ? null : textures.signature(),
+                TabListVariables.peerPrefix(player),
+                TabListVariables.playtimeHours(player));
     }
 
     private void updateAFKTracking(MinecraftServer server) {

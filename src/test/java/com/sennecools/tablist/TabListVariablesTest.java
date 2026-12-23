@@ -1,5 +1,7 @@
 package com.sennecools.tablist;
 
+import com.sennecools.tablist.config.NameFormattingProvider;
+import com.sennecools.tablist.config.TabListConfig;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
@@ -266,6 +268,48 @@ class TabListVariablesTest {
         } finally {
             TabListUpdater.INSTANCE = previous;
         }
+    }
+
+    // ---- rank prefix and playtime ----
+
+    @Test
+    void prefixIsTrimmedAroundColorCodes() {
+        assertEquals(hex("FF5555") + "[Admin]",
+                TabListVariables.trimPrefix(TabListVariables.convertColorCodes("&#FF5555[Admin] ")));
+        assertEquals(S + "c[Admin]", TabListVariables.trimPrefix(S + "c[Admin] " + S + "r "));
+        assertEquals(S + "c" + S + "l[The Admin]", TabListVariables.trimPrefix(" " + S + "c " + S + "l [The Admin]"));
+        assertEquals(RED + "a" + BLUE + "b", TabListVariables.trimPrefix(
+                TabListVariables.convertColorCodes("<gradient:#FF0000:#0000FF>ab</gradient> &f")));
+    }
+
+    @Test
+    void prefixWithoutVisibleTextIsEmpty() {
+        for (String prefix : List.of("", "  ", S + "c" + S + "l", S + "c " + S + "r")) {
+            assertEquals("", TabListVariables.trimPrefix(prefix));
+        }
+    }
+
+    @Test
+    void rankPrefixOnlyAddsASpaceWhenThereIsARank() {
+        assertEquals(S + "c[Admin] ", TabListVariables.withTrailingSpace(S + "c[Admin]"));
+        assertEquals("", TabListVariables.withTrailingSpace(""));
+    }
+
+    @Test
+    void peerPrefixIsEmptyWithoutTheLuckPermsProvider() {
+        NameFormattingProvider previous = TabListConfig.nameFormattingProvider;
+        try {
+            TabListConfig.nameFormattingProvider = NameFormattingProvider.NONE;
+            assertEquals("", TabListVariables.peerPrefix(null));
+        } finally {
+            TabListConfig.nameFormattingProvider = previous;
+        }
+    }
+
+    @Test
+    void playtimeLabelAlwaysShowsHours() {
+        assertEquals("  0h", TabListVariables.playtimeLabel(0));
+        assertEquals("  12h", TabListVariables.playtimeLabel(12));
     }
 
     // ---- parseColoredText ----

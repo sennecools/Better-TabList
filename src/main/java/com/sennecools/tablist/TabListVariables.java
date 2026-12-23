@@ -11,6 +11,7 @@ import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.stats.Stats;
 import net.minecraft.world.level.Level;
 
 import java.lang.management.ManagementFactory;
@@ -30,6 +31,9 @@ public class TabListVariables {
     private static final Pattern GRADIENT_MINIMESSAGE_PATTERN = Pattern.compile("<gradient:(#[0-9a-fA-F]{6}(?::#[0-9a-fA-F]{6})+)>((?:(?!<gradient:).)*?)</gradient>", Pattern.DOTALL);
     private static final Pattern GRADIENT_TAB_PATTERN = Pattern.compile("<(#[0-9a-fA-F]{6})>((?:(?!<#[0-9a-fA-F]{6}>).)*?)</(#[0-9a-fA-F]{6})>", Pattern.DOTALL);
     private static final Pattern HEX_CODE_IN_TEXT_PATTERN = Pattern.compile("&#[0-9a-fA-F]{6}|&x(&[0-9a-fA-F]){6}|</?#[0-9a-fA-F]{6}>");
+    private static final Pattern LEADING_BLANK_PATTERN = Pattern.compile("\\G((?:\u00A7.)*)\\s+");
+    private static final Pattern TRAILING_BLANK_PATTERN = Pattern.compile("(?:\u00A7.|\\s)+$");
+    private static final int TICKS_PER_HOUR = 72_000;
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm");
 
@@ -144,10 +148,7 @@ public class TabListVariables {
 
         if (result.contains("{prefix}") || result.contains("{suffix}")
                 || result.contains("{primary_group}") || result.contains("{rank}")) {
-            LuckPermsIntegration.PlayerMetaData metaData =
-                    TabListConfig.nameFormattingProvider == NameFormattingProvider.LP && isLuckPermsLoaded()
-                            ? LuckPermsIntegration.getPlayerMetaData(player)
-                            : new LuckPermsIntegration.PlayerMetaData("", "", "");
+            LuckPermsIntegration.PlayerMetaData metaData = luckPermsMetaData(player);
             result = result.replace("{prefix}", metaData.prefix())
                     .replace("{suffix}", metaData.suffix())
                     .replace("{primary_group}", metaData.primaryGroup())
@@ -155,6 +156,12 @@ public class TabListVariables {
                             ? metaData.primaryGroup() : getPlayerRank(player));
         }
 
+        if (result.contains("{rank_prefix}")) {
+            result = result.replace("{rank_prefix}", withTrailingSpace(peerPrefix(player)));
+        }
+        if (result.contains("{playtime}")) {
+            result = result.replace("{playtime}", playtimeLabel(playtimeHours(player)));
+        }
         if (result.contains("{dimension}")) result = result.replace("{dimension}", getDimensionSymbol(player));
         if (result.contains("{health}")) result = result.replace("{health}", getHealthSymbol(player));
         if (result.contains("{world}")) result = result.replace("{world}", getPlayerWorld(player));
@@ -163,6 +170,34 @@ public class TabListVariables {
             result = result.replace("{gamemode}", player.gameMode.getGameModeForPlayer().getName());
         }
         return result;
+    }
+
+    static String peerPrefix(ServerPlayer player) {
+        return trimPrefix(convertColorCodes(luckPermsMetaData(player).prefix()));
+    }
+
+    static int playtimeHours(ServerPlayer player) {
+        return player.getStats().getValue(Stats.CUSTOM.get(Stats.PLAY_TIME)) / TICKS_PER_HOUR;
+    }
+
+    /** Trims visible whitespace even when color codes surround it, such as "[Admin] \u00A7r". */
+    static String trimPrefix(String prefix) {
+        String trimmed = TRAILING_BLANK_PATTERN.matcher(prefix).replaceFirst("");
+        return LEADING_BLANK_PATTERN.matcher(trimmed).replaceAll("$1");
+    }
+
+    static String withTrailingSpace(String prefix) {
+        return prefix.isEmpty() ? "" : prefix + " ";
+    }
+
+    static String playtimeLabel(int hours) {
+        return "  " + hours + "h";
+    }
+
+    private static LuckPermsIntegration.PlayerMetaData luckPermsMetaData(ServerPlayer player) {
+        return TabListConfig.nameFormattingProvider == NameFormattingProvider.LP && isLuckPermsLoaded()
+                ? LuckPermsIntegration.getPlayerMetaData(player)
+                : new LuckPermsIntegration.PlayerMetaData("", "", "");
     }
 
     private static String getPlayerWorld(ServerPlayer player) {

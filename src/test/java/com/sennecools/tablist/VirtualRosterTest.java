@@ -2,6 +2,7 @@ package com.sennecools.tablist;
 
 import com.sennecools.tablist.VirtualRoster.Delta;
 import com.sennecools.tablist.VirtualRoster.Entry;
+import com.sennecools.tablist.VirtualRoster.Skin;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -10,6 +11,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 class VirtualRosterTest {
 
@@ -89,6 +91,50 @@ class VirtualRosterTest {
 
         assertSent(new Sent(List.of(viewer),
                 new Delta(List.of(), List.of(), List.of(entry("lobby", "Hub", ALEX, "Alex")))));
+    }
+
+    @Test
+    void updatesOnlyTheDisplayNameWhenThePrefixOrPlaytimeChanges() {
+        sync(List.of(viewer), peer("lobby", "L", player("value", "signature", "Member", 1)));
+        sent.clear();
+
+        PeerSnapshot.Player promoted = player("value", "signature", "Admin", 1);
+        PeerSnapshot.Player veteran = player("value", "signature", "Admin", 2);
+        sync(List.of(viewer), peer("lobby", "L", promoted));
+        sync(List.of(viewer), peer("lobby", "L", veteran));
+
+        assertSent(new Sent(List.of(viewer), new Delta(List.of(), List.of(), List.of(entry(promoted)))),
+                new Sent(List.of(viewer), new Delta(List.of(), List.of(), List.of(entry(veteran)))));
+    }
+
+    @Test
+    void readdsAPlayerWhoseSkinAppearsChangesOrDisappears() {
+        PeerSnapshot.Player plain = player(ALEX, "Alex");
+        PeerSnapshot.Player first = player("value", "signature", "", 0);
+        PeerSnapshot.Player second = player("other", "signature", "", 0);
+        sync(List.of(viewer), peer("lobby", "L", plain));
+        sent.clear();
+
+        sync(List.of(viewer), peer("lobby", "L", first));
+        sync(List.of(viewer), peer("lobby", "L", second));
+        sync(List.of(viewer), peer("lobby", "L", plain));
+
+        List<UUID> removed = List.of(VirtualRoster.virtualId("lobby", ALEX));
+        assertSent(new Sent(List.of(viewer), new Delta(removed, List.of(entry(first)), List.of())),
+                new Sent(List.of(viewer), new Delta(removed, List.of(entry(second)), List.of())),
+                new Sent(List.of(viewer), new Delta(removed, List.of(entry(plain)), List.of())));
+    }
+
+    @Test
+    void dropsSkinsAClientCannotUse() {
+        assertEquals(new Skin("v", "s"), Skin.of("v", "s"));
+        assertEquals(new Skin("v".repeat(32767), "s".repeat(1024)), Skin.of("v".repeat(32767), "s".repeat(1024)));
+        assertNull(Skin.of(null, null));
+        assertNull(Skin.of("v", null));
+        assertNull(Skin.of("v", ""));
+        assertNull(Skin.of("", "s"));
+        assertNull(Skin.of("v".repeat(32768), "s"));
+        assertNull(Skin.of("v", "s".repeat(1025)));
     }
 
     @Test
@@ -197,7 +243,11 @@ class VirtualRosterTest {
     }
 
     private static Entry entry(String server, String tag, UUID playerId, String name) {
-        return new Entry(VirtualRoster.virtualId(server, playerId), tag, name);
+        return Entry.of(VirtualRoster.virtualId(server, playerId), tag, player(playerId, name));
+    }
+
+    private static Entry entry(PeerSnapshot.Player player) {
+        return Entry.of(VirtualRoster.virtualId("lobby", player.uuid()), "L", player);
     }
 
     private static PeerSnapshot peer(String server, String tag, PeerSnapshot.Player... players) {
@@ -206,6 +256,10 @@ class VirtualRosterTest {
 
     private static PeerSnapshot.Player player(UUID uuid, String name) {
         return new PeerSnapshot.Player(uuid, name, 1);
+    }
+
+    private static PeerSnapshot.Player player(String texture, String signature, String prefix, int playtimeHours) {
+        return new PeerSnapshot.Player(ALEX, "Alex", 1, texture, signature, prefix, playtimeHours);
     }
 
     private record Sent(List<Object> viewers, Delta delta) {

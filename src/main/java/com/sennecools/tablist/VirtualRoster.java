@@ -11,6 +11,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
@@ -70,7 +71,7 @@ public final class VirtualRoster {
         for (PeerSnapshot snapshot : snapshots) {
             for (PeerSnapshot.Player player : snapshot.players()) {
                 UUID id = virtualId(snapshot.serverName(), player.uuid());
-                entries.putIfAbsent(id, new Entry(id, snapshot.serverTag(), player.name()));
+                entries.putIfAbsent(id, Entry.of(id, snapshot.serverTag(), player));
             }
         }
         return entries;
@@ -93,15 +94,37 @@ public final class VirtualRoster {
         }
     }
 
-    record Entry(UUID id, String tag, String name) {
+    record Skin(String value, String signature) {
+
+        private static final int MAX_VALUE_LENGTH = 32767;
+        private static final int MAX_SIGNATURE_LENGTH = 1024;
+
+        // Clients ignore unsigned skins, and the profile codec throws on fields over these limits.
+        static Skin of(String value, String signature) {
+            boolean usable = value != null && !value.isEmpty() && value.length() <= MAX_VALUE_LENGTH
+                    && signature != null && !signature.isEmpty() && signature.length() <= MAX_SIGNATURE_LENGTH;
+            return usable ? new Skin(value, signature) : null;
+        }
     }
 
-    record Delta(List<UUID> removed, List<Entry> added, List<Entry> retagged) {
+    record Entry(UUID id, String tag, String name, String prefix, int playtimeHours, Skin skin) {
+
+        static Entry of(UUID id, String tag, PeerSnapshot.Player player) {
+            return new Entry(id, tag, player.name(), player.prefix(), player.playtimeHours(),
+                    Skin.of(player.textureValue(), player.textureSignature()));
+        }
+
+        boolean sameProfile(Entry other) {
+            return name.equals(other.name) && Objects.equals(skin, other.skin);
+        }
+    }
+
+    record Delta(List<UUID> removed, List<Entry> added, List<Entry> relabeled) {
 
         static Delta between(Map<UUID, Entry> previous, Map<UUID, Entry> next) {
             List<UUID> removed = new ArrayList<>();
             List<Entry> added = new ArrayList<>();
-            List<Entry> retagged = new ArrayList<>();
+            List<Entry> relabeled = new ArrayList<>();
             for (UUID id : previous.keySet()) {
                 if (!next.containsKey(id)) {
                     removed.add(id);
@@ -111,19 +134,19 @@ public final class VirtualRoster {
                 Entry old = previous.get(entry.id());
                 if (old == null) {
                     added.add(entry);
-                } else if (!old.name().equals(entry.name())) {
-                    // Clients never replace the profile of a listed id, so a rename needs a remove and re-add.
+                } else if (!old.sameProfile(entry)) {
+                    // Clients never replace the profile of a listed id, so a new name or skin needs a remove and re-add.
                     removed.add(entry.id());
                     added.add(entry);
                 } else if (!old.equals(entry)) {
-                    retagged.add(entry);
+                    relabeled.add(entry);
                 }
             }
-            return new Delta(removed, added, retagged);
+            return new Delta(removed, added, relabeled);
         }
 
         boolean isEmpty() {
-            return removed.isEmpty() && added.isEmpty() && retagged.isEmpty();
+            return removed.isEmpty() && added.isEmpty() && relabeled.isEmpty();
         }
     }
 }

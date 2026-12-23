@@ -67,6 +67,47 @@ class PeerSyncTest {
     }
 
     @Test
+    void playerDetailsRoundTripBetweenPeers() throws Exception {
+        PeerSnapshot.Player signed = new PeerSnapshot.Player(ALEX.uuid(), "Alex", 12,
+                "dGV4dHVyZQ==", "c2lnbmF0dXJl+/=", "\u00A7x\u00A7f\u00A7f\u00A70\u00A70\u00A70\u00A70<Ädmin>", 345);
+        PeerSnapshot.Player unsigned = new PeerSnapshot.Player(SAM.uuid(), "Sam", 3, "dGV4dHVyZQ==", null, "", 0);
+        int port = freePort();
+        serve("Creative", port, "").publish(List.of(signed, unsigned));
+
+        PeerSync poller = poll("", port);
+
+        await(() -> poller.snapshots().get(0).players().equals(List.of(signed, unsigned)));
+    }
+
+    @Test
+    void omitsAbsentTextureFieldsFromJson() throws Exception {
+        int port = freePort();
+        serve("Survival", port, "").publish(List.of(ALEX));
+        awaitListening(port);
+
+        JsonObject player = JsonParser.parseString(get(port, "/players", null).body()).getAsJsonObject()
+                .getAsJsonArray("players").get(0).getAsJsonObject();
+
+        assertFalse(player.has("textureValue"));
+        assertFalse(player.has("textureSignature"));
+        assertEquals("", player.get("prefix").getAsString());
+        assertEquals(0, player.get("playtimeHours").getAsInt());
+    }
+
+    @Test
+    void acceptsPlayersFromOlderAndNewerPeers() throws Exception {
+        String player = "{\"uuid\":\"" + ALEX.uuid() + "\",\"name\":\"Alex\",\"level\":12%s}";
+        String body = "{\"serverName\":\"Other\",\"serverTag\":\"O\",\"players\":[" + player + "]}";
+        int older = fakePeer(new AtomicReference<>(body.formatted("")));
+        int newer = fakePeer(new AtomicReference<>(body.formatted(",\"prefix\":null,\"future\":{\"a\":1}")));
+
+        PeerSync poller = poll("", older, newer);
+
+        PeerSnapshot expected = new PeerSnapshot("Other", "O", List.of(ALEX));
+        await(() -> poller.snapshots().equals(List.of(expected, expected)));
+    }
+
+    @Test
     void rejectsOtherPathsAndMethods() throws Exception {
         int port = freePort();
         serve("Survival", port, "");
