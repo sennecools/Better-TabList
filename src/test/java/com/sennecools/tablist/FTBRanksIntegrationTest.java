@@ -27,7 +27,8 @@ import static org.mockito.Mockito.when;
 class FTBRanksIntegrationTest {
 
     private static final String S = "\u00A7";
-    private static final String LUCKPERMS_PREFIX = "&#FF5555[Admin] ";
+    private static final LuckPermsIntegration.PlayerMetaData LUCKPERMS =
+            new LuckPermsIntegration.PlayerMetaData("&#FF5555[Admin] ", "", "admin");
 
     /** Null because NeoForge cannot bootstrap Minecraft in unit tests; the player is only handed to the mocked API. */
     private final ServerPlayer player = null;
@@ -49,7 +50,7 @@ class FTBRanksIntegrationTest {
     void showsTheFtbRanksPrefixWithoutAskingLuckPerms(String format, String expected) {
         try (var api = nameFormat(format)) {
             assertEquals(S + expected,
-                    TabListVariables.rankPrefix(ftbRanks, player, () -> fail("LuckPerms must not be asked")));
+                    TabListVariables.rankPrefix(ftbRanks, player, () -> fail("LuckPerms must not be asked")).text());
         }
     }
 
@@ -66,7 +67,8 @@ class FTBRanksIntegrationTest {
         try (var api = nameFormat(null)) {
             assertNull(ftbRanks.nameFormat(player));
             assertLuckPermsPrefix(ftbRanks);
-            assertEquals("", TabListVariables.rankPrefix(ftbRanks, player, () -> ""));
+            assertEquals("", TabListVariables.rankPrefix(ftbRanks, player,
+                    () -> new LuckPermsIntegration.PlayerMetaData("", "", "")).text());
         }
     }
 
@@ -83,9 +85,10 @@ class FTBRanksIntegrationTest {
             assertLuckPermsPrefix(ftbRanks);
             assertEquals("", ftbRanks.rankName(player));
             assertEquals(0, ftbRanks.rankPower(player));
+            assertNull(ftbRanks.rankId(player, "&c[Owner] &f{name}"));
         }
         try (var api = nameFormat("&c[Owner] &f{name}")) {
-            assertEquals(S + "c[Owner]", TabListVariables.rankPrefix(ftbRanks, player, () -> LUCKPERMS_PREFIX));
+            assertEquals(S + "c[Owner]", TabListVariables.rankPrefix(ftbRanks, player, () -> LUCKPERMS).text());
         }
     }
 
@@ -112,9 +115,24 @@ class FTBRanksIntegrationTest {
         }
     }
 
+    @Test
+    void readsTheIdOfTheFirstRankThatSetsTheResolvedFormat() {
+        RankManager manager = mock(RankManager.class);
+        Rank powerful = formatRank("builder", null);
+        Rank other = formatRank("vip", "&bVIP {name}");
+        Rank essence = formatRank("inferium_essence", "&a[Inferium] &f{name}");
+        Rank duplicate = formatRank("copy", "&a[Inferium] &f{name}");
+        when(manager.getRanks(player)).thenReturn(List.of(powerful, other, essence, duplicate));
+        try (var api = mockStatic(FTBRanksAPI.class)) {
+            api.when(FTBRanksAPI::manager).thenReturn(manager);
+            assertEquals("inferium_essence", ftbRanks.rankId(player, "&a[Inferium] &f{name}"));
+            assertNull(ftbRanks.rankId(player, "&d[Personal] &f{name}"));
+        }
+    }
+
     private void assertLuckPermsPrefix(FTBRanksIntegration integration) {
         assertEquals(TabListVariables.convertColorCodes("&#FF5555[Admin]"),
-                TabListVariables.rankPrefix(integration, player, () -> LUCKPERMS_PREFIX));
+                TabListVariables.rankPrefix(integration, player, () -> LUCKPERMS).text());
     }
 
     private MockedStatic<FTBRanksAPI> nameFormat(String format) {
@@ -123,6 +141,15 @@ class FTBRanksIntegrationTest {
         MockedStatic<FTBRanksAPI> api = mockStatic(FTBRanksAPI.class);
         api.when(() -> FTBRanksAPI.getPermissionValue(player, "ftbranks.name_format")).thenReturn(value);
         return api;
+    }
+
+    private static Rank formatRank(String id, String format) {
+        PermissionValue value = mock(PermissionValue.class);
+        when(value.asString()).thenReturn(Optional.ofNullable(format));
+        Rank rank = mock(Rank.class);
+        when(rank.getId()).thenReturn(id);
+        when(rank.getPermission("ftbranks.name_format")).thenReturn(value);
+        return rank;
     }
 
     private static Rank rank(String name, int power) {

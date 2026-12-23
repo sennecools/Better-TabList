@@ -126,9 +126,17 @@ public class TabListVariables {
 
     private static String buildDefaultDisplayName(ServerPlayer player) {
         String ftbName = TabListConfig.nameFormattingProvider == NameFormattingProvider.FTB && FTBRanks.INSTANCE != null
-                ? FTBRanks.INSTANCE.nameFormat(player)
+                ? ftbNameTemplate(FTBRanks.INSTANCE, player)
                 : null;
         return tablistChars(composeDisplayNameTemplate(TabListConfig.displayNameFormat, ftbName), player);
+    }
+
+    /** The FTB Ranks name format, with the rank's configured gradient in place of its prefix. */
+    static String ftbNameTemplate(FTBRanksIntegration ftbRanks, ServerPlayer player) {
+        String format = ftbRanks.nameFormat(player);
+        RankGradient gradient = ftbGradient(ftbRanks, player, format);
+        return gradient == null ? format
+                : gradient.template() + format.substring(FTBRanksIntegration.prefix(format).length());
     }
 
     /** {display_name} in the configured format wraps the FTB Ranks name; without it an FTB name replaces the format. */
@@ -158,7 +166,7 @@ public class TabListVariables {
         }
 
         if (result.contains("{rank_prefix}")) {
-            result = result.replace("{rank_prefix}", withTrailingSpace(peerPrefix(player)));
+            result = result.replace("{rank_prefix}", rankPrefix(player).placeholder());
         }
         if (result.contains("{playtime}")) {
             result = result.replace("{playtime}", playtimeLabel(playtimeHours(player)));
@@ -173,15 +181,55 @@ public class TabListVariables {
         return result;
     }
 
+    /** The gradient configured for the rank that supplies the player's prefix, or null. */
+    public static RankGradient rankGradient(ServerPlayer player) {
+        return TabListConfig.rankGradients.isEmpty() ? null : rankPrefix(player).gradient();
+    }
+
     static String peerPrefix(ServerPlayer player) {
-        return TabListConfig.nameFormattingProvider == NameFormattingProvider.NONE ? ""
-                : rankPrefix(FTBRanks.INSTANCE, player, () -> luckPermsMetaData(player).prefix());
+        return rankPrefix(player).text();
+    }
+
+    private static RankPrefix rankPrefix(ServerPlayer player) {
+        return TabListConfig.nameFormattingProvider == NameFormattingProvider.NONE ? RankPrefix.EMPTY
+                : rankPrefix(FTBRanks.INSTANCE, player, () -> luckPermsMetaData(player));
     }
 
     /** FTB Ranks wins; LuckPerms only fills in when FTB Ranks has no visible prefix. */
-    static String rankPrefix(FTBRanksIntegration ftbRanks, ServerPlayer player, Supplier<String> luckPerms) {
-        String prefix = ftbRanks == null ? "" : trimPrefix(convertColorCodes(ftbRanks.prefix(player)));
-        return prefix.isEmpty() ? trimPrefix(convertColorCodes(luckPerms.get())) : prefix;
+    static RankPrefix rankPrefix(FTBRanksIntegration ftbRanks, ServerPlayer player,
+                                 Supplier<LuckPermsIntegration.PlayerMetaData> luckPerms) {
+        String format = ftbRanks == null ? null : ftbRanks.nameFormat(player);
+        String text = trimPrefix(convertColorCodes(FTBRanksIntegration.prefix(format)));
+        if (!text.isEmpty()) {
+            return RankPrefix.of(text, ftbGradient(ftbRanks, player, format));
+        }
+        LuckPermsIntegration.PlayerMetaData metaData = luckPerms.get();
+        return RankPrefix.of(trimPrefix(convertColorCodes(metaData.prefix())),
+                configuredGradient(metaData.primaryGroup(), metaData.prefix()));
+    }
+
+    private static RankGradient ftbGradient(FTBRanksIntegration ftbRanks, ServerPlayer player, String format) {
+        if (format == null || TabListConfig.rankGradients.isEmpty()) return null;
+        String rankId = ftbRanks.rankId(player, format);
+        return rankId == null ? null : configuredGradient(rankId, FTBRanksIntegration.prefix(format));
+    }
+
+    private static RankGradient configuredGradient(String rankId, String rawPrefix) {
+        return RankGradient.of(rawPrefix, TabListConfig.rankGradients.get(rankId.toLowerCase(Locale.ROOT)));
+    }
+
+    /** A resolved prefix as trimmed section-sign text; the gradient is null when the rank has none. */
+    record RankPrefix(String text, RankGradient gradient) {
+
+        static final RankPrefix EMPTY = new RankPrefix("", null);
+
+        static RankPrefix of(String plain, RankGradient gradient) {
+            return new RankPrefix(gradient == null ? plain : trimPrefix(convertColorCodes(gradient.template())), gradient);
+        }
+
+        String placeholder() {
+            return gradient == null ? withTrailingSpace(text) : convertColorCodes(gradient.template());
+        }
     }
 
     static int playtimeHours(ServerPlayer player) {

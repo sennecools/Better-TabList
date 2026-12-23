@@ -27,5 +27,12 @@ public class NeoForgePlatformHelper implements PlatformHelper {
             player.refreshTabListName();
         }
     }
+
+    @Override
+    public void refreshChatNames(Collection<ServerPlayer> players) {
+        for (ServerPlayer player : players) {
+            player.refreshDisplayName();
+        }
+    }
 }
 *///?}

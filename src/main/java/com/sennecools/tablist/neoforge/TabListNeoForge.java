@@ -2,11 +2,13 @@
 /*package com.sennecools.tablist.neoforge;
 
 import com.sennecools.tablist.Constants;
+import com.sennecools.tablist.RankChat;
 import com.sennecools.tablist.TabListUpdater;
 import com.sennecools.tablist.TabListVariables;
 import com.sennecools.tablist.config.TabListConfig;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.bus.api.EventPriority;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.common.NeoForge;
@@ -50,7 +52,17 @@ public class TabListNeoForge {
         }
     }
 
-    @SubscribeEvent
+    // LOW runs after FTB Ranks adds its prefix and before Better Leveling decorates the name at LOWEST.
+    @SubscribeEvent(priority = EventPriority.LOW)
+    public void onNameFormat(PlayerEvent.NameFormat event) {
+        if (event.getEntity() instanceof ServerPlayer player) {
+            event.setDisplayname(RankChat.format(event.getDisplayname(),
+                    TabListVariables.rankGradient(player), updater.ownsTeam(player)));
+        }
+    }
+
+    // Let leave-message handlers read the team prefix before removing it.
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public void onPlayerLogout(PlayerEvent.PlayerLoggedOutEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             updater.onPlayerLogout(player);

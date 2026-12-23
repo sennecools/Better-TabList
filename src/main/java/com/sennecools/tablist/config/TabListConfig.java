@@ -1,6 +1,7 @@
 package com.sennecools.tablist.config;
 
 import com.electronwill.nightconfig.core.CommentedConfig;
+import com.electronwill.nightconfig.core.UnmodifiableConfig;
 import com.electronwill.nightconfig.core.file.CommentedFileConfig;
 import com.electronwill.nightconfig.core.io.WritingMode;
 import com.electronwill.nightconfig.toml.TomlWriter;
@@ -9,7 +10,11 @@ import com.sennecools.tablist.PeerConfig;
 import com.sennecools.tablist.platform.Services;
 
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.regex.Pattern;
 
 public class TabListConfig {
 
@@ -25,6 +30,10 @@ public class TabListConfig {
             "&7Use &e/level &7to see your level and next reward",
             "&7Use &e/lagwatch scan &7to find out what is causing lag");
 
+    private static final int MAX_RANK_GRADIENTS = 128;
+    private static final int MAX_RANK_ID_LENGTH = 64;
+    private static final Pattern HEX_COLOR = Pattern.compile("#[0-9A-Fa-f]{6}");
+
     // Runtime values
     public static String serverName;
     public static List<String> headerFrames;
@@ -35,6 +44,7 @@ public class TabListConfig {
     public static int animationInterval;
     public static String displayNameFormat;
     public static NameFormattingProvider nameFormattingProvider;
+    public static Map<String, List<String>> rankGradients = Map.of();
     public static String sortMode;
     public static boolean afkEnabled;
     public static int afkTimeout;
@@ -132,6 +142,15 @@ public class TabListConfig {
                     Players already on another scoreboard team stay on that team.
                     """.stripTrailing());
 
+            // ── Rank gradients ──
+            needsSave |= setDefaultIfMissing(config, "rank_gradients", config.createSubConfig(),
+                    """
+                    RANK GRADIENTS - optional rank label colors; leave empty to disable
+                    Add one line per rank below: rank ID = [start color, end color], both as #RRGGBB.
+                    Example: owner = ["#F6A6D8", "#8F7CFF"]
+                    Rank IDs ignore upper/lower case. Quote IDs containing dots: "vip.plus" = ["#FFAA00", "#FF5555"]
+                    """.stripTrailing());
+
             // ── AFK ──
             needsSave |= setDefaultIfMissing(config, "afk.afk_enabled", true,
                     """
@@ -176,6 +195,7 @@ public class TabListConfig {
             if (provider == null || !provider.trim().equalsIgnoreCase(loadedProvider.name())) {
                 Constants.LOGGER.warn("Unknown name_formatting_provider '{}'. Falling back to NONE.", provider);
             }
+            Map<String, List<String>> loadedRankGradients = gradients(config, "rank_gradients");
             String loadedSortMode = config.getOrElse("sorting.sort_mode", "NONE");
             boolean loadedAfkEnabled = config.getOrElse("afk.afk_enabled", true);
             int loadedAfkTimeout = clamp(config.getOrElse("afk.afk_timeout", 300), 10, 3600);
@@ -189,6 +209,8 @@ public class TabListConfig {
                 TomlWriter writer = new TomlWriter();
                 writer.setIndent("    ");
                 writer.setIndentArrayElementsPredicate(array -> !array.isEmpty());
+                // Keeps an empty table as a [header] that entries can be added below.
+                writer.setWriteTableInlinePredicate(table -> false);
                 writer.write(config, configPath, WritingMode.REPLACE);
             }
 
@@ -202,6 +224,7 @@ public class TabListConfig {
             animationInterval = loadedAnimationInterval;
             displayNameFormat = loadedDisplayNameFormat;
             nameFormattingProvider = loadedProvider;
+            rankGradients = loadedRankGradients;
             sortMode = loadedSortMode;
             afkEnabled = loadedAfkEnabled;
             afkTimeout = loadedAfkTimeout;
@@ -231,6 +254,42 @@ public class TabListConfig {
     private static List<String> strings(CommentedConfig config, String path) {
         List<?> values = config.get(path);
         return values.stream().map(String.class::cast).toList();
+    }
+
+    private static Map<String, List<String>> gradients(CommentedConfig config, String path) {
+        Object value = config.get(path);
+        if (!(value instanceof UnmodifiableConfig table)) {
+            throw new IllegalArgumentException(path + " must be a table");
+        }
+        if (table.size() > MAX_RANK_GRADIENTS) {
+            throw new IllegalArgumentException(path + " supports at most " + MAX_RANK_GRADIENTS + " ranks");
+        }
+        Map<String, List<String>> gradients = new HashMap<>();
+        for (UnmodifiableConfig.Entry entry : table.entrySet()) {
+            String rankId = entry.getKey().toLowerCase(Locale.ROOT);
+            if (rankId.isBlank() || rankId.length() > MAX_RANK_ID_LENGTH) {
+                throw new IllegalArgumentException(path + " rank IDs must have 1-" + MAX_RANK_ID_LENGTH + " characters");
+            }
+            if (gradients.put(rankId, gradientColors(path, rankId, entry.getValue())) != null) {
+                throw new IllegalArgumentException(path + " defines rank '" + rankId + "' more than once");
+            }
+        }
+        return Map.copyOf(gradients);
+    }
+
+    private static List<String> gradientColors(String path, String rankId, Object value) {
+        if (value instanceof UnmodifiableConfig) {
+            throw new IllegalArgumentException(path + " rank IDs containing dots must be quoted: '" + rankId + "'");
+        }
+        if (!(value instanceof List<?> colors) || colors.size() != 2) {
+            throw new IllegalArgumentException(path + " rank '" + rankId + "' needs exactly two colors");
+        }
+        return colors.stream().map(color -> {
+            if (!(color instanceof String hex) || !HEX_COLOR.matcher(hex).matches()) {
+                throw new IllegalArgumentException(path + " rank '" + rankId + "' colors must use #RRGGBB");
+            }
+            return hex;
+        }).toList();
     }
 
     private static int clamp(int value, int min, int max) {

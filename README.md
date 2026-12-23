@@ -193,6 +193,34 @@ replaces your format unless it contains `{display_name}`.
 `{rank_prefix}` works with both `FTB` and `LP`: it is the text before `{name}` in the FTB Ranks name format. With `LP`,
 the LuckPerms prefix is used when FTB Ranks has none. Linked servers show the same prefix.
 
+### Rank gradients
+
+To color rank labels with a two-color gradient, add entries under `[rank_gradients]` in `config/tablist.toml`. Without
+entries, nothing changes.
+
+```toml
+[rank_gradients]
+owner = ["#F6A6D8", "#8F7CFF"]
+admin = ["#FF5A5F", "#FF9A52"]
+moderator = ["#57C7FF", "#7B7CFF"]
+inferium_essence = ["#54B77E", "#9BE0B5"]
+prudentium_essence = ["#5EDB55", "#C7F55A"]
+tertium_essence = ["#E0B53B", "#FFE06A"]
+imperium_essence = ["#4A8CFF", "#7A5BFF"]
+supremium_essence = ["#FF7A39", "#FF4E86"]
+insanium_essence = ["#FF4F93", "#7E5CFF"]
+```
+
+- **Key:** the real FTB Ranks ID in lower case, not the label players see. When the label comes from the LuckPerms prefix
+  instead, use the player's LuckPerms primary group.
+- **Value:** the start and end color as `#RRGGBB`.
+- **What is colored:** the existing rank label, including its brackets. The label text stays the same, and the player name
+  stays white unless it is personalized. Ranks without an entry keep their current colors.
+- **Where it shows:** the tab list, linked servers, overhead name tags and, on NeoForge, chat. It all runs on the server,
+  so players install nothing.
+- **Overhead name tags:** these use teams managed by Better TabList, even with `sort_mode = "NONE"`. Players already in
+  another mod's or your own scoreboard team stay in it, so only their overhead label is left unchanged.
+
 ## Support
 
 Bug reports and ideas go to the [issue tracker](https://github.com/sennecools/Better-TabList/issues). Please include your

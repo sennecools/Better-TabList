@@ -17,15 +17,18 @@ import net.minecraft.world.scores.PlayerTeam;
 import net.minecraft.world.scores.Scoreboard;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 public class TabListUpdater {
 
@@ -38,6 +41,7 @@ public class TabListUpdater {
     private final Map<UUID, String> lastSentContent = new ConcurrentHashMap<>();
     private final DisplayNameBatcher displayNameBatcher = new DisplayNameBatcher();
     private final OwnedTeamTracker<PlayerTeam> ownedSortingTeams = new OwnedTeamTracker<>();
+    private final Map<UUID, ChatName> chatNames = new HashMap<>();
     private boolean startupTeamCleanupDone = false;
 
     private int headerFrameIndex = 0;
@@ -70,6 +74,9 @@ public class TabListUpdater {
 
     public void onServerStopping(MinecraftServer server) {
         stopPeerSync(server);
+        removeUnusedSortingTeams(server.getScoreboard(), Set.of());
+        chatNames.clear();
+        startupTeamCleanupDone = false;
     }
 
     public int remoteCount() {
@@ -126,7 +133,7 @@ public class TabListUpdater {
             updateAFKTracking(server);
         }
 
-        updateSorting(server);
+        updateSorting(server, Services.PLATFORM::refreshChatNames);
 
         List<ServerPlayer> players = server.getPlayerList().getPlayers();
         String footerTip = FooterTips.current(TabListConfig.footerTips, TabListConfig.tipIntervalSeconds,
@@ -248,12 +255,8 @@ public class TabListUpdater {
         }
     }
 
-    private void updateSorting(MinecraftServer server) {
-        String mode = TabListConfig.sortMode;
-        if (mode == null) {
-            mode = "NONE";
-        }
-        mode = mode.toUpperCase(Locale.ROOT);
+    void updateSorting(MinecraftServer server, Consumer<Collection<ServerPlayer>> chatNameRefresher) {
+        String mode = TabListConfig.sortMode == null ? "NONE" : TabListConfig.sortMode.toUpperCase(Locale.ROOT);
 
         Scoreboard scoreboard = server.getScoreboard();
         if (!startupTeamCleanupDone) {
@@ -261,58 +264,60 @@ public class TabListUpdater {
             startupTeamCleanupDone = true;
         }
 
-        if ("NONE".equals(mode)) {
+        List<ServerPlayer> players = server.getPlayerList().getPlayers();
+        Map<UUID, Component> rankPrefixes = rankPrefixes(players);
+        if ("NONE".equals(mode) && !needsPrefixTeams(scoreboard, players, rankPrefixes)) {
             removeUnusedSortingTeams(scoreboard, Set.of());
-            return;
+        } else {
+            assignSortingTeams(scoreboard, players, "RANK".equals(mode), rankPrefixes);
         }
+        refreshChatNames(scoreboard, players, rankPrefixes, chatNameRefresher);
+    }
 
-        List<ServerPlayer> players = new ArrayList<>(server.getPlayerList().getPlayers());
+    private static Map<UUID, Component> rankPrefixes(List<ServerPlayer> players) {
+        if (TabListConfig.rankGradients.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, Component> prefixes = new HashMap<>();
+        for (ServerPlayer player : players) {
+            RankGradient gradient = TabListVariables.rankGradient(player);
+            if (gradient != null) {
+                prefixes.put(player.getUUID(), gradient.component());
+            }
+        }
+        return prefixes;
+    }
 
-        // Compute integration weights once per player, rather than on every comparison.
-        Map<UUID, Integer> rankPowers = new HashMap<>();
-        if ("RANK".equals(mode)) {
+    private boolean needsPrefixTeams(Scoreboard scoreboard, List<ServerPlayer> players,
+                                     Map<UUID, Component> rankPrefixes) {
+        return !rankPrefixes.isEmpty() && players.stream().anyMatch(player ->
+                rankPrefixes.containsKey(player.getUUID()) && !hasExternalTeam(scoreboard, playerName(player)));
+    }
+
+    // Everyone gets a team, not only prefixed players: clients list players without a team first.
+    private void assignSortingTeams(Scoreboard scoreboard, List<ServerPlayer> onlinePlayers, boolean sortByRank,
+                                    Map<UUID, Component> rankPrefixes) {
+        List<ServerPlayer> players = new ArrayList<>(onlinePlayers);
+        Comparator<ServerPlayer> comparator =
+                Comparator.comparing(TabListUpdater::playerName, String.CASE_INSENSITIVE_ORDER);
+        if (sortByRank) {
+            // Compute integration weights once per player, rather than on every comparison.
+            Map<UUID, Integer> rankPowers = new HashMap<>();
             for (ServerPlayer player : players) {
                 rankPowers.put(player.getUUID(), TabListVariables.getPlayerRankPower(player));
             }
-        }
-
-        Comparator<ServerPlayer> comparator;
-        //? if >=1.21.9 {
-        /*if ("RANK".equals(mode)) {
-            comparator = Comparator
-                    .comparingInt((ServerPlayer p) -> rankPowers.get(p.getUUID()))
+            comparator = Comparator.comparingInt((ServerPlayer player) -> rankPowers.get(player.getUUID()))
                     .reversed()
-                    .thenComparing(p -> p.getGameProfile().name(), String.CASE_INSENSITIVE_ORDER);
-        } else {
-            comparator = Comparator.comparing(
-                    p -> p.getGameProfile().name(), String.CASE_INSENSITIVE_ORDER);
-        }*/
-        //?} else {
-        if ("RANK".equals(mode)) {
-            comparator = Comparator
-                    .comparingInt((ServerPlayer p) -> rankPowers.get(p.getUUID()))
-                    .reversed()
-                    .thenComparing(p -> p.getGameProfile().getName(), String.CASE_INSENSITIVE_ORDER);
-        } else {
-            comparator = Comparator.comparing(
-                    p -> p.getGameProfile().getName(), String.CASE_INSENSITIVE_ORDER);
+                    .thenComparing(comparator);
         }
-        //?}
-
         players.sort(comparator);
 
         int index = 0;
         Set<String> neededTeams = new HashSet<>();
 
         for (ServerPlayer player : players) {
-            //? if >=1.21.9 {
-            /*String playerName = player.getGameProfile().name();*/
-            //?} else {
-            String playerName = player.getGameProfile().getName();
-            //?}
-
-            PlayerTeam currentTeam = scoreboard.getPlayersTeam(playerName);
-            if (currentTeam != null && !ownedSortingTeams.owns(currentTeam.getName(), currentTeam)) {
+            String playerName = playerName(player);
+            if (hasExternalTeam(scoreboard, playerName)) {
                 continue;
             }
 
@@ -325,23 +330,24 @@ public class TabListUpdater {
             }
             neededTeams.add(teamName);
 
-            if (currentTeam != null && currentTeam.getName().equals(teamName)) {
-                continue;
-            }
-
-            if (currentTeam != null) {
-                scoreboard.removePlayerFromTeam(playerName, currentTeam);
-            }
-
             if (team == null) {
                 team = scoreboard.addPlayerTeam(teamName);
                 ownedSortingTeams.track(teamName, team);
-                team.setNameTagVisibility(PlayerTeam.Visibility.ALWAYS);
-                team.setPlayerPrefix(Component.empty());
-                team.setPlayerSuffix(Component.empty());
             }
 
-            scoreboard.addPlayerToTeam(playerName, team);
+            // Every setter call broadcasts, even when the value stays the same.
+            Component prefix = rankPrefixes.getOrDefault(player.getUUID(), Component.empty());
+            if (!prefix.equals(team.getPlayerPrefix())) {
+                team.setPlayerPrefix(prefix);
+            }
+
+            PlayerTeam currentTeam = scoreboard.getPlayersTeam(playerName);
+            if (currentTeam != team) {
+                if (currentTeam != null) {
+                    scoreboard.removePlayerFromTeam(playerName, currentTeam);
+                }
+                scoreboard.addPlayerToTeam(playerName, team);
+            }
         }
 
         removeUnusedSortingTeams(scoreboard, neededTeams);
@@ -353,27 +359,71 @@ public class TabListUpdater {
         }
     }
 
+    private void refreshChatNames(Scoreboard scoreboard, List<ServerPlayer> players, Map<UUID, Component> rankPrefixes,
+                                  Consumer<Collection<ServerPlayer>> chatNameRefresher) {
+        if (rankPrefixes.isEmpty() && chatNames.isEmpty()) {
+            return;
+        }
+        List<ServerPlayer> changedPlayers = new ArrayList<>();
+        for (ServerPlayer player : players) {
+            UUID uuid = player.getUUID();
+            Component prefix = rankPrefixes.get(uuid);
+            ChatName current = prefix == null ? null
+                    : new ChatName(prefix, ownedTeam(scoreboard, playerName(player)) != null);
+            ChatName previous = current == null ? chatNames.remove(uuid) : chatNames.put(uuid, current);
+            if (!Objects.equals(previous, current)) {
+                changedPlayers.add(player);
+            }
+        }
+        if (!changedPlayers.isEmpty()) {
+            chatNameRefresher.accept(changedPlayers);
+        }
+    }
+
+    public boolean ownsTeam(ServerPlayer player) {
+        MinecraftServer server = server(player);
+        return server != null && ownedTeam(server.getScoreboard(), playerName(player)) != null;
+    }
+
+    private PlayerTeam ownedTeam(Scoreboard scoreboard, String playerName) {
+        PlayerTeam team = scoreboard.getPlayersTeam(playerName);
+        return team != null && ownedSortingTeams.owns(team.getName(), team) ? team : null;
+    }
+
+    private boolean hasExternalTeam(Scoreboard scoreboard, String playerName) {
+        return scoreboard.getPlayersTeam(playerName) != null && ownedTeam(scoreboard, playerName) == null;
+    }
+
+    private static String playerName(ServerPlayer player) {
+        //? if >=1.21.9 {
+        /*return player.getGameProfile().name();*/
+        //?} else {
+        return player.getGameProfile().getName();
+        //?}
+    }
+
+    private static MinecraftServer server(ServerPlayer player) {
+        //? if >=1.21.9 {
+        /*return player.level().getServer();*/
+        //?} else {
+        return player.getServer();
+        //?}
+    }
+
     public void onPlayerLogout(ServerPlayer player) {
         UUID uuid = player.getUUID();
         lastSentContent.remove(uuid);
         displayNameBatcher.remove(uuid);
         lastPlayerPositions.remove(uuid);
         lastActivityTime.remove(uuid);
+        chatNames.remove(uuid);
 
-        //? if >=1.21.9 {
-        /*MinecraftServer server = player.level().getServer();*/
-        //?} else {
-        MinecraftServer server = player.getServer();
-        //?}
+        MinecraftServer server = server(player);
         if (server != null) {
             Scoreboard scoreboard = server.getScoreboard();
-            //? if >=1.21.9 {
-            /*String playerName = player.getGameProfile().name();*/
-            //?} else {
-            String playerName = player.getGameProfile().getName();
-            //?}
-            PlayerTeam team = scoreboard.getPlayersTeam(playerName);
-            if (team != null && ownedSortingTeams.owns(team.getName(), team)) {
+            String playerName = playerName(player);
+            PlayerTeam team = ownedTeam(scoreboard, playerName);
+            if (team != null) {
                 scoreboard.removePlayerFromTeam(playerName, team);
                 if (team.getPlayers().isEmpty()) {
                     PlayerTeam releasedTeam = ownedSortingTeams.release(team.getName(), team);
@@ -383,5 +433,8 @@ public class TabListUpdater {
                 }
             }
         }
+    }
+
+    private record ChatName(Component prefix, boolean ownedTeam) {
     }
 }

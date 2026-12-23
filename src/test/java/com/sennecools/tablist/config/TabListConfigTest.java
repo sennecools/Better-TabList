@@ -9,6 +9,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -203,6 +206,110 @@ class TabListConfigTest {
         TabListConfig.load(config);
         assertEquals(List.of(), TabListConfig.footerTips);
         assertEquals(3600, TabListConfig.tipIntervalSeconds);
+    }
+
+    @Test
+    void rankGradientsAreEmptyByDefaultAndGenerateAnEditableTable() throws Exception {
+        Path config = directory.resolve("tablist.toml");
+        TabListConfig.load(config);
+        assertEquals(Map.of(), TabListConfig.rankGradients);
+
+        String generated = Files.readString(config);
+        assertTrue(generated.lines().anyMatch("[rank_gradients]"::equals));
+        assertTrue(generated.contains("# Example: owner = [\"#F6A6D8\", \"#8F7CFF\"]"));
+
+        Files.writeString(config, generated.replace("[rank_gradients]",
+                "[rank_gradients]\nowner = [\"#F6A6D8\", \"#8F7CFF\"]"));
+        TabListConfig.load(config);
+        assertEquals(Map.of("owner", List.of("#F6A6D8", "#8F7CFF")), TabListConfig.rankGradients);
+    }
+
+    @Test
+    void rankGradientIdsAreLowercasedIndependentOfLocaleAndSurviveRewrite() throws Exception {
+        Path config = directory.resolve("tablist.toml");
+        Files.writeString(config, """
+                [rank_gradients]
+                ADMIN = ["#F6A6D8", "#8f7cff"]
+                "VIP.Plus" = ["#000000", "#FFFFFF"]
+                """);
+        Map<String, List<String>> expected = Map.of(
+                "admin", List.of("#F6A6D8", "#8f7cff"),
+                "vip.plus", List.of("#000000", "#FFFFFF"));
+
+        Locale original = Locale.getDefault();
+        try {
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+            TabListConfig.load(config);
+            assertEquals(expected, TabListConfig.rankGradients);
+        } finally {
+            Locale.setDefault(original);
+        }
+
+        assertTrue(Files.readString(config).contains("\"VIP.Plus\" = ["));
+        TabListConfig.load(config);
+        assertEquals(expected, TabListConfig.rankGradients);
+    }
+
+    @Test
+    void rankGradientsAreImmutableAndClearedWhenRemoved() throws Exception {
+        Path config = directory.resolve("tablist.toml");
+        Files.writeString(config, "[rank_gradients]\nowner = [\"#F6A6D8\", \"#8F7CFF\"]\n");
+        TabListConfig.load(config);
+        Map<String, List<String>> gradients = TabListConfig.rankGradients;
+        assertThrows(UnsupportedOperationException.class, () -> gradients.put("vip", List.of()));
+        assertThrows(UnsupportedOperationException.class, () -> gradients.get("owner").set(0, "#000000"));
+
+        Files.writeString(config, "[appearance]\nserver_name = \"No gradients\"\n");
+        TabListConfig.load(config);
+        assertEquals(Map.of(), TabListConfig.rankGradients);
+    }
+
+    @Test
+    void invalidRankGradientsKeepPreviousSettingsAndDoNotRewriteToml() throws Exception {
+        Path config = directory.resolve("tablist.toml");
+        Files.writeString(config, """
+                [appearance]
+                server_name = "Before"
+                [rank_gradients]
+                owner = ["#F6A6D8", "#8F7CFF"]
+                """);
+        TabListConfig.load(config);
+        Map<String, List<String>> previous = TabListConfig.rankGradients;
+
+        String colors = " = [\"#000000\", \"#FFFFFF\"]\n";
+        List<String> invalid = List.of(
+                "rank_gradients = 1\n",
+                "[[rank_gradients]]\nowner" + colors,
+                "[rank_gradients]\nowner = \"#000000\"\n",
+                "[rank_gradients]\nowner = []\n",
+                "[rank_gradients]\nowner = [\"#000000\"]\n",
+                "[rank_gradients]\nowner = [\"#000000\", \"#777777\", \"#FFFFFF\"]\n",
+                "[rank_gradients]\nowner = [\"#000000\", 1]\n",
+                "[rank_gradients]\nowner = [\"#000000\", \"FFFFFF\"]\n",
+                "[rank_gradients]\nowner = [\"#000000\", \"#FFF\"]\n",
+                "[rank_gradients]\nowner = [\"#000000\", \"#GGGGGG\"]\n",
+                "[rank_gradients]\nowner = [\"#000000\", \"#FFFFFF \"]\n",
+                "[rank_gradients]\nvip.plus" + colors,
+                "[rank_gradients]\n\" \"" + colors,
+                "[rank_gradients]\nOwner" + colors + "owner" + colors,
+                "[rank_gradients]\n" + "a".repeat(65) + colors,
+                "[rank_gradients]\n" + ranks(129, colors));
+        for (String gradients : invalid) {
+            String changed = gradients + "[appearance]\nserver_name = \"After\"\n";
+            Files.writeString(config, changed);
+            assertThrows(IllegalArgumentException.class, () -> TabListConfig.load(config), gradients);
+            assertEquals("Before", TabListConfig.serverName);
+            assertSame(previous, TabListConfig.rankGradients);
+            assertEquals(changed, Files.readString(config));
+        }
+
+        Files.writeString(config, "[rank_gradients]\n" + ranks(127, colors) + "a".repeat(64) + colors);
+        TabListConfig.load(config);
+        assertEquals(128, TabListConfig.rankGradients.size());
+    }
+
+    private static String ranks(int count, String colors) {
+        return IntStream.range(0, count).mapToObj(i -> "rank" + i + colors).collect(Collectors.joining());
     }
 
     @Test

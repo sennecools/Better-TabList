@@ -25,14 +25,16 @@ final class FTBRanksIntegration {
     private final MethodHandle activeRanks;
     private final MethodHandle rankName;
     private final MethodHandle rankPower;
+    private final RankFormats rankFormats;
     private final AtomicBoolean failureLogged = new AtomicBoolean();
 
     private FTBRanksIntegration(MethodHandle permissionText, MethodHandle activeRanks,
-                                MethodHandle rankName, MethodHandle rankPower) {
+                                MethodHandle rankName, MethodHandle rankPower, RankFormats rankFormats) {
         this.permissionText = permissionText;
         this.activeRanks = activeRanks;
         this.rankName = rankName;
         this.rankPower = rankPower;
+        this.rankFormats = rankFormats;
     }
 
     static FTBRanksIntegration load(ClassLoader loader) {
@@ -42,16 +44,18 @@ final class FTBRanksIntegration {
             Class<?> rank = Class.forName(API_PACKAGE + "Rank", false, loader);
             Class<?> value = Class.forName(API_PACKAGE + "PermissionValue", false, loader);
             MethodHandles.Lookup lookup = MethodHandles.publicLookup();
+            MethodHandle asString = lookup.findVirtual(value, "asString", MethodType.methodType(Optional.class));
             return new FTBRanksIntegration(
                     MethodHandles.filterReturnValue(
                             lookup.findStatic(api, "getPermissionValue",
                                     MethodType.methodType(value, ServerPlayer.class, String.class)),
-                            lookup.findVirtual(value, "asString", MethodType.methodType(Optional.class))),
+                            asString),
                     MethodHandles.collectArguments(
                             lookup.findVirtual(manager, "getRanks", MethodType.methodType(List.class, ServerPlayer.class)),
                             0, lookup.findStatic(api, "manager", MethodType.methodType(manager))),
                     lookup.findVirtual(rank, "getName", MethodType.methodType(String.class)),
-                    lookup.findVirtual(rank, "getPower", MethodType.methodType(int.class)));
+                    lookup.findVirtual(rank, "getPower", MethodType.methodType(int.class)),
+                    RankFormats.load(lookup, rank, value, asString));
         } catch (ReflectiveOperationException | LinkageError e) {
             LOGGER.warn("FTB Ranks is loaded but its API is incompatible; its ranks stay hidden", e);
             return null;
@@ -69,10 +73,26 @@ final class FTBRanksIntegration {
     }
 
     /** Read from the name format because rank names also label ranks without a prefix, such as "Member". */
-    String prefix(ServerPlayer player) {
-        String format = nameFormat(player);
-        int name = format == null ? -1 : format.indexOf(NAME_TOKEN);
-        return name < 0 ? "" : format.substring(0, name);
+    static String prefix(String nameFormat) {
+        int name = nameFormat == null ? -1 : nameFormat.indexOf(NAME_TOKEN);
+        return name < 0 ? "" : nameFormat.substring(0, name);
+    }
+
+    /** The id of the first active rank that sets the resolved name format itself, or null. */
+    String rankId(ServerPlayer player, String nameFormat) {
+        if (rankFormats == null) return null;
+        try {
+            Optional<String> resolved = Optional.of(nameFormat);
+            for (Object rank : (List<?>) activeRanks.invoke(player)) {
+                Optional<?> own = (Optional<?>) rankFormats.permissionText().invoke(rank, NAME_FORMAT_NODE);
+                if (resolved.equals(own)) {
+                    return (String) rankFormats.id().invoke(rank);
+                }
+            }
+            return null;
+        } catch (Throwable t) {
+            return fail(t, null);
+        }
     }
 
     String rankName(ServerPlayer player) {
@@ -104,5 +124,22 @@ final class FTBRanksIntegration {
             LOGGER.warn("FTB Ranks API call failed; its ranks stay hidden until it recovers", t);
         }
         return fallback;
+    }
+
+    /** Loaded apart from the rest so an API without these methods only loses the rank gradients. */
+    private record RankFormats(MethodHandle permissionText, MethodHandle id) {
+
+        static RankFormats load(MethodHandles.Lookup lookup, Class<?> rank, Class<?> value, MethodHandle asString) {
+            try {
+                return new RankFormats(
+                        MethodHandles.filterReturnValue(
+                                lookup.findVirtual(rank, "getPermission", MethodType.methodType(value, String.class)),
+                                asString),
+                        lookup.findVirtual(rank, "getId", MethodType.methodType(String.class)));
+            } catch (ReflectiveOperationException | LinkageError e) {
+                LOGGER.warn("FTB Ranks does not expose rank ids or their name formats; rank gradients stay off", e);
+                return null;
+            }
+        }
     }
 }
