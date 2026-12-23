@@ -48,7 +48,7 @@ Better TabList replaces the vanilla tab list with animated headers and footers, 
 ## Optional Integrations
 
 - **LuckPerms:** prefixes, suffixes, groups and sorting by group weight.
-- **FTB Ranks:** rank names, name formats and sorting by rank power.
+- **FTB Ranks:** rank prefixes, rank names, name formats and sorting by rank power.
 - **spark:** rolling TPS and MSPT statistics.
 - **[SimpleEconomy](https://modrinth.com/mod/simple-economies):** player balances.
 - **[Better Leveling](https://github.com/sennecools/Better-Leveling):** level, XP, star, title and badge.
@@ -185,10 +185,13 @@ curl -H "Authorization: Bearer replace-with-a-long-random-secret" http://127.0.0
 SimpleEconomy and Better Leveling placeholders are empty when that mod is not installed.
 
 **Names only** (`display_name_format`): `{name}`, `{rank}`, `{prefix}`, `{suffix}`, `{primary_group}`, `{dimension}`,
-`{health}`, `{world}`, `{ping}`, `{gamemode}` and `{display_name}` (your FTB Ranks name format).
+`{health}`, `{world}`, `{ping}`, `{gamemode}`, `{rank_prefix}` and `{display_name}` (your FTB Ranks name format).
 
 `{prefix}`, `{suffix}` and `{primary_group}` need the `LP` provider. With `FTB`, a rank's `ftbranks.name_format`
 replaces your format unless it contains `{display_name}`.
+
+`{rank_prefix}` works with both `FTB` and `LP`: it is the text before `{name}` in the FTB Ranks name format. With `LP`,
+the LuckPerms prefix is used when FTB Ranks has none. Linked servers show the same prefix.
 
 ## Support
 

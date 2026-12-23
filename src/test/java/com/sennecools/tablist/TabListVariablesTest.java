@@ -296,7 +296,7 @@ class TabListVariablesTest {
     }
 
     @Test
-    void peerPrefixIsEmptyWithoutTheLuckPermsProvider() {
+    void peerPrefixIsEmptyWithoutARankProvider() {
         NameFormattingProvider previous = TabListConfig.nameFormattingProvider;
         try {
             TabListConfig.nameFormattingProvider = NameFormattingProvider.NONE;

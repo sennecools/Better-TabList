@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -124,8 +125,8 @@ public class TabListVariables {
     }
 
     private static String buildDefaultDisplayName(ServerPlayer player) {
-        String ftbName = TabListConfig.nameFormattingProvider == NameFormattingProvider.FTB && isFTBRanksLoaded()
-                ? FTBRanksIntegration.getFormattedDisplayName(player)
+        String ftbName = TabListConfig.nameFormattingProvider == NameFormattingProvider.FTB && FTBRanks.INSTANCE != null
+                ? FTBRanks.INSTANCE.nameFormat(player)
                 : null;
         return tablistChars(composeDisplayNameTemplate(TabListConfig.displayNameFormat, ftbName), player);
     }
@@ -173,7 +174,14 @@ public class TabListVariables {
     }
 
     static String peerPrefix(ServerPlayer player) {
-        return trimPrefix(convertColorCodes(luckPermsMetaData(player).prefix()));
+        return TabListConfig.nameFormattingProvider == NameFormattingProvider.NONE ? ""
+                : rankPrefix(FTBRanks.INSTANCE, player, () -> luckPermsMetaData(player).prefix());
+    }
+
+    /** FTB Ranks wins; LuckPerms only fills in when FTB Ranks has no visible prefix. */
+    static String rankPrefix(FTBRanksIntegration ftbRanks, ServerPlayer player, Supplier<String> luckPerms) {
+        String prefix = ftbRanks == null ? "" : trimPrefix(convertColorCodes(ftbRanks.prefix(player)));
+        return prefix.isEmpty() ? trimPrefix(convertColorCodes(luckPerms.get())) : prefix;
     }
 
     static int playtimeHours(ServerPlayer player) {
@@ -224,8 +232,8 @@ public class TabListVariables {
         if (TabListConfig.nameFormattingProvider == NameFormattingProvider.LP && isLuckPermsLoaded()) {
             return LuckPermsIntegration.getPlayerMetaData(player).primaryGroup();
         }
-        if (TabListConfig.nameFormattingProvider == NameFormattingProvider.FTB && isFTBRanksLoaded()) {
-            return FTBRanksIntegration.getPlayerRankName(player);
+        if (TabListConfig.nameFormattingProvider == NameFormattingProvider.FTB && FTBRanks.INSTANCE != null) {
+            return FTBRanks.INSTANCE.rankName(player);
         }
         return "";
     }
@@ -234,8 +242,8 @@ public class TabListVariables {
         if (TabListConfig.nameFormattingProvider == NameFormattingProvider.LP && isLuckPermsLoaded()) {
             return LuckPermsIntegration.getGroupWeight(player);
         }
-        if (TabListConfig.nameFormattingProvider == NameFormattingProvider.FTB && isFTBRanksLoaded()) {
-            return FTBRanksIntegration.getPlayerRankPower(player);
+        if (TabListConfig.nameFormattingProvider == NameFormattingProvider.FTB && FTBRanks.INSTANCE != null) {
+            return FTBRanks.INSTANCE.rankPower(player);
         }
         return 0;
     }
@@ -245,8 +253,9 @@ public class TabListVariables {
                 PlayerPlaceholders.load(Services.PLATFORM::isModLoaded, TabListVariables.class.getClassLoader());
     }
 
-    private static boolean isFTBRanksLoaded() {
-        return Services.PLATFORM.isModLoaded("ftbranks");
+    private static final class FTBRanks {
+        static final FTBRanksIntegration INSTANCE = Services.PLATFORM.isModLoaded(FTBRanksIntegration.MOD_ID)
+                ? FTBRanksIntegration.load(TabListVariables.class.getClassLoader()) : null;
     }
 
     private static boolean isLuckPermsLoaded() {

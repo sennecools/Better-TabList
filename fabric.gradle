@@ -59,7 +59,6 @@ dependencies {
 
     compileOnly "dev.architectury:architectury-neoforge:${architectury_api_version}"
     compileOnly "curse.maven:ftb-library-forge-404465:6711324"
-    compileOnly "curse.maven:ftb-ranks-forge-314905:6431744"
     compileOnly "net.luckperms:api:5.4"
     compileOnly "me.lucko:spark-api:0.1-SNAPSHOT"
 
@@ -67,6 +66,7 @@ dependencies {
     testImplementation "org.junit.jupiter:junit-jupiter"
     testImplementation "org.mockito:mockito-core:5.15.2"
     testImplementation "net.luckperms:api:5.4"
+    testImplementation "curse.maven:ftb-ranks-forge-314905:6431744"
     testRuntimeOnly "org.junit.platform:junit-platform-launcher"
 }
 

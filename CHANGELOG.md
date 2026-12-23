@@ -6,6 +6,7 @@
 - Added players from other servers on the same machine to the tab list, as subtle virtual entries such as `[Mons] PlayerName`. They are removed when the player leaves or that server goes offline. To turn it on, create `config/bettertablist.json`; the mod does not generate it, and sync stays off without it.
 - Added `{network_online}` (local plus visible remote players) and `{remote_players}` (visible remote players only).
 - `/tablist reload` now also reloads `config/bettertablist.json`.
+- Fixed `{rank_prefix}` and the prefix shown on linked servers ignoring FTB Ranks. The text before `{name}` in the rank's `ftbranks.name_format` is used first, and the LuckPerms prefix only when that is blank.
 
 ## What's New in 1.8
 

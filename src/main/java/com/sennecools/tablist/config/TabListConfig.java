@@ -106,6 +106,7 @@ public class TabListConfig {
                     Placeholders: {name}, {rank}, {prefix}, {suffix}, {primary_group},
                     {dimension}, {health}, {world}, {ping}, {gamemode}, and #AFK.
                     {display_name} wraps the FTB Ranks name_format instead of being replaced by it.
+                    {rank_prefix} is the FTB Ranks prefix, or with "LP" the LuckPerms prefix if FTB Ranks has none.
                     Optional mods: {balance}, {balance_formatted} (SimpleEconomy) and
                     {level}, {xp}, {star}, {title}, {badge} (Better Leveling); empty without the mod.
                     Health includes absorption; 20 health points = 10 hearts. #AFK is empty when active.
