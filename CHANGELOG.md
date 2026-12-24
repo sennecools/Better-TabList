@@ -1,5 +1,5 @@
 ## Unreleased
-
+- Added support for Minecraft 26.4 and 26.4.1 on Fabric and NeoForge
 - Added optional rank label gradients with a `[rank_gradients]` table that maps an FTB Ranks ID, or the LuckPerms primary group when its prefix is used, to two hex colors. They show in the tab list, on linked servers, in overhead name tags and in NeoForge chat. Players in scoreboard teams the mod does not manage keep their overhead label.
 - Added `<#RRGGBB>` as a standalone hex color, next to `&#RRGGBB` and the existing gradients.
 - Added rotating footer tips with `footer_tips` and `tip_interval_seconds` (default 15). An empty list turns them off, and existing configs with a customized footer start with tips off.

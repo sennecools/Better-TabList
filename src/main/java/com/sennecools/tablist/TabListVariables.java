@@ -41,8 +41,8 @@ public class TabListVariables {
 
     public static String tablistChars(String template, ServerPlayer player) {
         //? if >=1.21.9 {
-        /*MinecraftServer server = player.level().getServer();*/
-        //?} else {
+        /*MinecraftServer server = player.level().getServer();
+        *///?} else {
         MinecraftServer server = player.getServer();
         //?}
         if (server == null || template == null) return "";
@@ -80,15 +80,15 @@ public class TabListVariables {
         }
         if (output.contains("#PLAYERNAME")) {
             //? if >=1.21.9 {
-            /*output = output.replace("#PLAYERNAME", player.getGameProfile().name());*/
-            //?} else {
+            /*output = output.replace("#PLAYERNAME", player.getGameProfile().name());
+            *///?} else {
             output = output.replace("#PLAYERNAME", player.getGameProfile().getName());
             //?}
         }
         if (output.contains("#WORLD")) {
             //? if >=1.21.11 {
-            /*output = output.replace("#WORLD", player.level().dimension().identifier().getPath());*/
-            //?} else {
+            /*output = output.replace("#WORLD", player.level().dimension().identifier().getPath());
+            *///?} else {
             output = output.replace("#WORLD", player.level().dimension().location().getPath());
             //?}
         }
@@ -151,8 +151,8 @@ public class TabListVariables {
 
     public static String resolvePlayerPlaceholders(String format, ServerPlayer player) {
         //? if >=1.21.9 {
-        /*String result = format.replace("{name}", player.getGameProfile().name());*/
-        //?} else {
+        /*String result = format.replace("{name}", player.getGameProfile().name());
+        *///?} else {
         String result = format.replace("{name}", player.getGameProfile().getName());
         //?}
 
@@ -259,8 +259,8 @@ public class TabListVariables {
 
     private static String getPlayerWorld(ServerPlayer player) {
         //? if >=1.21.11 {
-        /*return player.level().dimension().identifier().getPath();*/
-        //?} else {
+        /*return player.level().dimension().identifier().getPath();
+        *///?} else {
         return player.level().dimension().location().getPath();
         //?}
     }

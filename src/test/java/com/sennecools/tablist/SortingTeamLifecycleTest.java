@@ -533,8 +533,8 @@ class SortingTeamLifecycleTest {
         ServerLevel level = mock(ServerLevel.class);
         when(level.getServer()).thenReturn(server);
         //? if >=1.21.9 {
-        /*when(player.level()).thenReturn(level);*/
-        //?} else {
+        /*when(player.level()).thenReturn(level);
+        *///?} else {
         when(player.getServer()).thenReturn(server);
         //?}
         return player;
