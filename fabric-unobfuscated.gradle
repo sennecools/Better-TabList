@@ -1,7 +1,7 @@
 // Fabric build for Minecraft 26.1+, which ships unobfuscated: no mappings, no remapping, Java 25.
 plugins {
     id 'dev.kikugie.stonecutter'
-    id 'net.fabricmc.fabric-loom' version '1.19.4'
+    id 'net.fabricmc.fabric-loom' version '1.20-SNAPSHOT'
     id 'me.modmuss50.mod-publish-plugin'
     id 'java-library'
 }

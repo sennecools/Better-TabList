@@ -27,8 +27,8 @@ public class FabricPlatformHelper implements PlatformHelper {
         if (players.isEmpty()) return;
         ServerPlayer player = players.iterator().next();
         //? if >=1.21.9 {
-        /*if (player.level().getServer() == null) return;*/
-        //?} else {
+        /*if (player.level().getServer() == null) return;
+        *///?} else {
         if (player.getServer() == null) return;
         //?}
         ClientboundPlayerInfoUpdatePacket packet = new ClientboundPlayerInfoUpdatePacket(
@@ -36,8 +36,8 @@ public class FabricPlatformHelper implements PlatformHelper {
                 players
         );
         //? if >=1.21.9 {
-        /*player.level().getServer().getPlayerList().broadcastAll(packet);*/
-        //?} else {
+        /*player.level().getServer().getPlayerList().broadcastAll(packet);
+        *///?} else {
         player.getServer().getPlayerList().broadcastAll(packet);
         //?}
     }

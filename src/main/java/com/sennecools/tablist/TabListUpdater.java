@@ -86,11 +86,13 @@ public class TabListUpdater {
 
     public LiteralArgumentBuilder<CommandSourceStack> buildReloadCommand() {
         return Commands.literal("tablist")
-                //? if >=1.21.11 {
-                /*.requires(source -> source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))*/
-                //?} else {
+                //? if >=26.4 {
+                /*.requires(Commands.hasPermission(net.minecraft.commands.CommandPermissionLevels.LEVEL_GAMEMASTERS))
+                *///?} else if >=1.21.11 {
+                /*.requires(source -> source.permissions().hasPermission(net.minecraft.server.permissions.Permissions.COMMANDS_GAMEMASTER))
+                 *///?} else {
                 .requires(source -> source.hasPermission(2))
-                //?}
+                 //?}
                 .then(Commands.literal("reload")
                         .executes(context -> {
                             TabListConfig.load();
@@ -186,8 +188,8 @@ public class TabListUpdater {
         GameProfile profile = player.getGameProfile();
         //? if >=1.21.9 {
         /*String name = profile.name();
-        PropertyMap properties = profile.properties();*/
-        //?} else {
+        PropertyMap properties = profile.properties();
+        *///?} else {
         String name = profile.getName();
         PropertyMap properties = profile.getProperties();
         //?}
@@ -420,16 +422,16 @@ public class TabListUpdater {
 
     private static String playerName(ServerPlayer player) {
         //? if >=1.21.9 {
-        /*return player.getGameProfile().name();*/
-        //?} else {
+        /*return player.getGameProfile().name();
+        *///?} else {
         return player.getGameProfile().getName();
         //?}
     }
 
     private static MinecraftServer server(ServerPlayer player) {
         //? if >=1.21.9 {
-        /*return player.level().getServer();*/
-        //?} else {
+        /*return player.level().getServer();
+        *///?} else {
         return player.getServer();
         //?}
     }

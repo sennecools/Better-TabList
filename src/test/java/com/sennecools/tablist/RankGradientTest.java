@@ -24,7 +24,11 @@ class RankGradientTest {
 
     private static List<Glyph> glyphs(Component component) {
         List<Glyph> glyphs = new ArrayList<>();
+        //? if >=26.4 {
+        /*component.visitUnbounded((style, text) -> {*/
+        //?} else {
         component.visit((style, text) -> {
+        //?}
             text.codePoints().forEach(c -> glyphs.add(new Glyph(Character.toString(c), style)));
             return Optional.empty();
         }, Style.EMPTY);

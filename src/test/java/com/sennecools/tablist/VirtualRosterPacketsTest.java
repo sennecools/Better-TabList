@@ -25,9 +25,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
-import java.util.EnumSet;
-import java.util.List;
-import java.util.UUID;
+import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -184,7 +182,7 @@ class VirtualRosterPacketsTest {
     }
 
     private static Style styleOf(Component component, String text) {
-        return component.toFlatList().stream()
+        return toFlatList(component, Style.EMPTY).stream()
                 .filter(part -> part.getString().equals(text)).findFirst().orElseThrow().getStyle();
     }
 
@@ -202,18 +200,31 @@ class VirtualRosterPacketsTest {
 
     private static String profileName(ClientboundPlayerInfoUpdatePacket.Entry entry) {
         //? if >=1.21.9 {
-        /*return entry.profile().name();*/
-        //?} else {
+        /*return entry.profile().name();
+        *///?} else {
         return entry.profile().getName();
         //?}
     }
 
     private static PropertyMap profileProperties(ClientboundPlayerInfoUpdatePacket.Entry entry) {
         //? if >=1.21.9 {
-        /*return entry.profile().properties();*/
-        //?} else {
+        /*return entry.profile().properties();
+        *///?} else {
         return entry.profile().getProperties();
         //?}
+    }
+
+    public static List<Component> toFlatList(Component component, Style base) {
+        List<Component> list = new ArrayList<>();
+        //? if >=26.4 {
+        /*component.visitUnbounded((style, text) -> {
+            *///?} else {
+            component.visit((style, text) -> {
+            //?}
+            if (!text.isEmpty()) list.add(Component.literal(text).withStyle(style));
+            return Optional.empty();
+        }, base);
+        return list;
     }
 }
 //?}

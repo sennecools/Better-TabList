@@ -25,7 +25,11 @@ class RankChatTest {
 
     private static List<Run> runs(Component component) {
         List<Run> runs = new ArrayList<>();
+        //? if >=26.4 {
+        /*component.visitUnbounded((style, text) -> {*/
+        //?} else {
         component.visit((style, text) -> {
+        //?}
             if (!text.isEmpty()) runs.add(new Run(text, style));
             return Optional.empty();
         }, Style.EMPTY);
