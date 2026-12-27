@@ -12,17 +12,15 @@ import java.util.function.Function;
 
 final class DisplayNameBatcher {
 
-    private final Map<UUID, String> displayNames = new HashMap<>();
+    private final Map<UUID, Object> inputs = new HashMap<>();
 
-    <T> void update(Collection<T> entries, Function<T, UUID> uuidGetter, Function<T, String> displayNameGetter,
+    /** Compares the values a name is rendered from, so only new and changed entries are rendered and sent. */
+    <T> void update(Collection<T> entries, Function<T, UUID> uuidGetter, Function<T, ?> inputGetter,
                     Consumer<List<T>> changedEntriesConsumer) {
         List<T> changedEntries = new ArrayList<>();
         for (T entry : entries) {
-            UUID uuid = uuidGetter.apply(entry);
-            String displayName = displayNameGetter.apply(entry);
-            boolean hadDisplayName = displayNames.containsKey(uuid);
-            String previousDisplayName = displayNames.put(uuid, displayName);
-            if (!hadDisplayName || !Objects.equals(displayName, previousDisplayName)) {
+            Object input = Objects.requireNonNull(inputGetter.apply(entry), "input");
+            if (!input.equals(inputs.put(uuidGetter.apply(entry), input))) {
                 changedEntries.add(entry);
             }
         }
@@ -32,11 +30,16 @@ final class DisplayNameBatcher {
         }
     }
 
+    /** The input of the last update, or null for an entry that was not in it. */
+    Object input(UUID uuid) {
+        return inputs.get(uuid);
+    }
+
     void clear() {
-        displayNames.clear();
+        inputs.clear();
     }
 
     void remove(UUID uuid) {
-        displayNames.remove(uuid);
+        inputs.remove(uuid);
     }
 }

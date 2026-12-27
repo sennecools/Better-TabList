@@ -2,31 +2,38 @@
 package com.sennecools.tablist;
 
 import com.mojang.authlib.GameProfile;
+import com.mojang.authlib.properties.Property;
 import com.sennecools.tablist.config.TabListConfig;
 import net.minecraft.SharedConstants;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
+import net.minecraft.network.protocol.game.ClientboundTabListPacket;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.ServerScoreboard;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.scores.PlayerTeam;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -34,10 +41,14 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.isA;
 import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -50,6 +61,13 @@ class SortingTeamLifecycleTest {
     private final String previousSortMode = TabListConfig.sortMode;
     private final Map<String, List<String>> previousGradients = TabListConfig.rankGradients;
     private final TabListUpdater previousUpdater = TabListUpdater.INSTANCE;
+    private final int previousUpdateInterval = TabListConfig.updateInterval;
+    private final int previousAnimationInterval = TabListConfig.animationInterval;
+    private final List<String> previousHeader = TabListConfig.headerFrames;
+    private final List<String> previousTips = TabListConfig.footerTips;
+    private final int previousTipInterval = TabListConfig.tipIntervalSeconds;
+    private final boolean previousAfk = TabListConfig.afkEnabled;
+    private final PeerConfig previousPeerSync = TabListConfig.peerSync;
 
     private final Map<UUID, RankGradient> gradients = new HashMap<>();
     private final Map<UUID, Integer> rankTiers = new HashMap<>();
@@ -57,6 +75,20 @@ class SortingTeamLifecycleTest {
     private final List<ServerPlayer> online = new ArrayList<>();
     private final List<List<ServerPlayer>> chatRefreshes = new ArrayList<>();
 
+    private final Map<UUID, TabNameRenderer.Input> nameInputs = new HashMap<>();
+    private final Map<UUID, Integer> levels = new HashMap<>();
+    private final Map<UUID, String> prefixes = new HashMap<>();
+    private final Map<UUID, NameCosmetics> cosmetics = new HashMap<>();
+    private final Map<UUID, String> nicknames = new HashMap<>();
+    private final Map<UUID, String> titleColors = new HashMap<>();
+    private final List<List<ServerPlayer>> namePackets = new ArrayList<>();
+    private final List<List<PeerSnapshot.Player>> publishes = new ArrayList<>();
+    private List<PeerSnapshot> snapshots = List.of();
+    private int tick;
+
+    private MockedConstruction<ClientboundPlayerInfoUpdatePacket> infoPackets;
+    private MockedStatic<BetterLevelingIntegration> leveling;
+    private MockedStatic<FTBEssentialsIntegration> essentials;
     private MockedStatic<TabListVariables> variables;
     private MinecraftServer server;
     private PlayerList playerList;
@@ -88,13 +120,50 @@ class SortingTeamLifecycleTest {
             case "rankGradient" -> gradients.get(invocation.getArgument(0, ServerPlayer.class).getUUID());
             case "getPlayerRankTier" ->
                     rankTiers.getOrDefault(invocation.getArgument(0, ServerPlayer.class).getUUID(), 10);
+            case "nameInput" -> nameInputs.get(invocation.getArgument(0, ServerPlayer.class).getUUID());
+            case "peerName" -> peerName(invocation.getArgument(0, ServerPlayer.class));
+            case "peerPrefix" -> prefixes.getOrDefault(invocation.getArgument(0, ServerPlayer.class).getUUID(), "");
+            case "playerLevel" -> levels.getOrDefault(invocation.getArgument(0, UUID.class), 1);
+            case "playtimeHours" -> 12;
+            case "tablistChars" -> invocation.getArgument(0);
             default -> invocation.callRealMethod();
         });
+        leveling = mockStatic(BetterLevelingIntegration.class, invocation ->
+                "cosmetics".equals(invocation.getMethod().getName())
+                        ? cosmetics.getOrDefault(invocation.getArgument(0, UUID.class), NameCosmetics.EMPTY)
+                        : invocation.callRealMethod());
+        essentials = mockStatic(FTBEssentialsIntegration.class, invocation ->
+                invocation.getMethod().getName().equals("nickname") && invocation.getArguments().length == 1
+                        ? nicknames.getOrDefault(invocation.getArgument(0, ServerPlayer.class).getUUID(), "")
+                        : invocation.callRealMethod());
+        infoPackets = mockConstruction(ClientboundPlayerInfoUpdatePacket.class, (packet, context) -> {
+            if (context.arguments().size() == 2) {
+                namePackets.add(((Collection<?>) context.arguments().get(1)).stream()
+                        .map(ServerPlayer.class::cast).toList());
+            }
+        });
+        TabListConfig.updateInterval = 1000;
+        TabListConfig.animationInterval = 1;
+        TabListConfig.headerFrames = List.of("header");
+        TabListConfig.footerTips = List.of();
+        TabListConfig.tipIntervalSeconds = 15;
+        TabListConfig.afkEnabled = false;
+        TabListConfig.peerSync = PeerConfig.DISABLED;
     }
 
     @AfterEach
     void restoreSharedState() {
+        infoPackets.close();
+        essentials.close();
+        leveling.close();
         variables.close();
+        TabListConfig.updateInterval = previousUpdateInterval;
+        TabListConfig.animationInterval = previousAnimationInterval;
+        TabListConfig.headerFrames = previousHeader;
+        TabListConfig.footerTips = previousTips;
+        TabListConfig.tipIntervalSeconds = previousTipInterval;
+        TabListConfig.afkEnabled = previousAfk;
+        TabListConfig.peerSync = previousPeerSync;
         TabListConfig.sortMode = previousSortMode;
         TabListConfig.rankGradients = previousGradients;
         TabListUpdater.INSTANCE = previousUpdater;
@@ -452,6 +521,198 @@ class SortingTeamLifecycleTest {
         assertEquals(Set.of(), Set.copyOf(scoreboard.getTeamNames()));
     }
 
+    @Test
+    void sixtyIdlePlayersCostNoRenderPublishOrPacketInAHundredRounds() {
+        fillServer(60);
+        linkPeers();
+        ticks(20);
+        assertEquals(List.of(List.copyOf(online)), namePackets);
+        assertEquals(1, publishes.size());
+        variables.verify(() -> TabListVariables.peerName(any()), times(60));
+        forgetTicks();
+
+        ticks(500);
+
+        variables.verify(() -> TabListVariables.nameInput(any()), times(60 * 100));
+        variables.verify(() -> TabListVariables.resolveDisplayName(any()), never());
+        variables.verify(() -> TabListVariables.peerName(any()), never());
+        verify(playerList, never()).broadcastAll(any());
+        for (ServerPlayer player : online) {
+            verify(player.connection, never()).send(any());
+        }
+        assertEquals(List.of(), namePackets);
+        assertEquals(List.of(), publishes);
+    }
+
+    @Test
+    void oneChangedNameReachesEveryoneWithinFiveTicksAsOneEntry() {
+        fillServer(60);
+        ticks(20);
+        forgetTicks();
+
+        changeName(alex);
+        ticks(5);
+
+        assertEquals(List.of(List.of(alex)), namePackets);
+        verify(playerList).broadcastAll(isA(ClientboundPlayerInfoUpdatePacket.class));
+        ticks(100);
+        assertEquals(1, namePackets.size());
+    }
+
+    @Test
+    void joinCostsOneEntryLogoutNoneAndReloadOnePacketForEveryone() {
+        fillServer(60);
+        linkPeers();
+        ticks(20);
+        forgetTicks();
+
+        ServerPlayer tia = player("Tia");
+        online.add(tia);
+        ticks(5);
+        assertEquals(List.of(List.of(tia)), namePackets);
+        assertEquals(61, publishes.get(0).size());
+        variables.verify(() -> TabListVariables.peerName(any()));
+
+        forgetTicks();
+        online.remove(tia);
+        updater.onPlayerLogout(tia);
+        ticks(5);
+        assertEquals(List.of(), namePackets);
+        assertEquals(60, publishes.get(0).size());
+        variables.verify(() -> TabListVariables.peerName(any()), never());
+
+        online.add(tia);
+        ticks(5);
+        assertEquals(List.of(List.of(tia)), namePackets);
+
+        forgetTicks();
+        updater.resetState();
+        ticks(20);
+        assertEquals(List.of(List.copyOf(online)), namePackets);
+    }
+
+    @Test
+    void namesAndOrderKeepTheirPaceWhateverTheHeaderInterval() {
+        TabListConfig.headerFrames = List.of("one", "two");
+        TabListConfig.animationInterval = 2;
+        for (int millis : new int[]{20, 1000, 10000}) {
+            TabListConfig.updateInterval = millis;
+            updater.resetState();
+            forgetTicks();
+
+            ticks(400);
+
+            variables.verify(() -> TabListVariables.nameInput(alex), times(80));
+            variables.verify(() -> TabListVariables.rankGradient(alex), times(40));
+            int updates = 400 / Math.max(1, millis / 50);
+            variables.verify(() -> TabListVariables.tablistChars(any(), any()), times(updates * 2 * online.size()));
+            verify(alex.connection, times(1 + updates / 2))
+                    .send(isA(ClientboundTabListPacket.class));
+        }
+    }
+
+    @Test
+    void changesOnlyLinkedServersShowArePublishedOnceWithoutALocalPacket() {
+        linkPeers();
+        ticks(5);
+        UUID id = alex.getUUID();
+
+        assertPublishedOnce(() -> levels.put(id, 42), 42, PeerSnapshot.Player::level);
+        assertPublishedOnce(() -> prefixes.put(id, "[Admin]"), "[Admin]", PeerSnapshot.Player::prefix);
+        assertPublishedOnce(() -> rankTiers.put(id, 1), 1, PeerSnapshot.Player::rankTier);
+        assertPublishedOnce(() -> nicknames.put(id, "Lexi"), "||Lexi", PeerSnapshot.Player::styledName);
+        assertPublishedOnce(() -> cosmetics.put(id, new NameCosmetics("Voidwalker", "", List.of())),
+                "Voidwalker||Lexi", PeerSnapshot.Player::styledName);
+        assertPublishedOnce(() -> cosmetics.put(id, new NameCosmetics("Voidwalker", "", List.of(0xFF0000, 0x0000FF))),
+                "Voidwalker|[16711680, 255]|Lexi", PeerSnapshot.Player::styledName);
+        GameProfile skin = profile(id, "Alex", new Property("textures", "skin", "signature"));
+        assertPublishedOnce(() -> when(alex.getGameProfile()).thenReturn(skin), "skin", PeerSnapshot.Player::textureValue);
+    }
+
+    @Test
+    void newTitleColorsReachLinkedServersAndOtherLocalChangesDoNot() {
+        linkPeers();
+        cosmetics.put(alex.getUUID(), new NameCosmetics("Voidwalker", "", List.of()));
+        ticks(5);
+        forgetTicks();
+
+        titleColors.put(alex.getUUID(), "\u00A75");
+        changeName(alex);
+        ticks(5);
+        assertEquals(1, publishes.size());
+        assertEquals("\u00A75Voidwalker||", published(alex).styledName());
+
+        changeName(alex);
+        ticks(100);
+        assertEquals(1, publishes.size());
+        assertEquals(List.of(List.of(alex), List.of(alex)), namePackets);
+    }
+
+    @Test
+    void theSamePlayerOnANewConnectionIsSentAgainEvenWithoutALogout() {
+        linkPeers();
+        snapshots = List.of(new PeerSnapshot("lobby", "Lobby", List.of(remote("Tia", 0))));
+        ticks(20);
+        TabNameRenderer.Input unchanged = nameInputs.get(alex.getUUID());
+        forgetTicks();
+
+        ServerPlayer returned = player("Alex");
+        nameInputs.put(returned.getUUID(), unchanged);
+        online.set(online.indexOf(alex), returned);
+        ticks(5);
+
+        assertEquals(List.of(List.of(returned)), namePackets);
+        assertEquals(List.of(), publishes);
+        verify(returned.connection).send(isA(ClientboundPlayerInfoUpdatePacket.class));
+        verify(sam.connection, never()).send(any());
+    }
+
+    @Test
+    void reloadRendersLinkedNamesAgainAndARestartedLinkStartsEmpty() {
+        linkPeers();
+        snapshots = List.of(new PeerSnapshot("lobby", "Lobby", List.of(remote("Tia", 0))));
+        ticks(20);
+        forgetTicks();
+
+        updater.resetState();
+        ticks(5);
+        variables.verify(() -> TabListVariables.peerName(any()), times(2));
+        assertEquals(List.of(), publishes);
+
+        updater.onServerStopping(server);
+        assertEquals(0, updater.remoteCount());
+        forgetTicks();
+        linkPeers();
+        ticks(5);
+        variables.verify(() -> TabListVariables.peerName(any()), times(2));
+        assertEquals(1, publishes.size());
+        assertEquals(1, updater.remoteCount());
+        assertEquals(1, namePackets.size());
+    }
+
+    @Test
+    void remoteChangesAreAppliedWithinFiveTicksAndEqualSnapshotsSendNothing() {
+        linkPeers();
+        ticks(20);
+        forgetTicks();
+
+        snapshots = List.of(new PeerSnapshot("lobby", "Lobby", List.of(remote("Tia", 0))));
+        ticks(5);
+        assertEquals(1, updater.remoteCount());
+        verify(alex.connection).send(isA(ClientboundPlayerInfoUpdatePacket.class));
+
+        forgetTicks();
+        snapshots = List.of(new PeerSnapshot("lobby", "Lobby", List.of(remote("Tia", 0))));
+        ticks(100);
+        verify(alex.connection, never()).send(any());
+
+        ServerPlayer late = player("Late");
+        online.add(late);
+        ticks(5);
+        verify(late.connection).send(isA(ClientboundPlayerInfoUpdatePacket.class));
+        verify(alex.connection, never()).send(any());
+    }
+
     // Clients order the tab list by team name first and profile name second.
     private void assertDisplayed(String... expected) {
         List<String> displayed = new ArrayList<>(List.of(expected));
@@ -489,6 +750,71 @@ class SortingTeamLifecycleTest {
         return UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8));
     }
 
+    private void ticks(int count) {
+        for (int i = 0; i < count; i++) {
+            tick++;
+            when(server.getTickCount()).thenReturn(tick);
+            updater.onServerTick(server);
+        }
+    }
+
+    private void forgetTicks() {
+        forgetUpdates();
+        variables.clearInvocations();
+        online.forEach(player -> clearInvocations(player.connection));
+        namePackets.clear();
+        publishes.clear();
+    }
+
+    private void fillServer(int players) {
+        for (int i = online.size(); i < players; i++) {
+            online.add(player("Player" + i));
+        }
+    }
+
+    private void changeName(ServerPlayer player) {
+        nameInputs.put(player.getUUID(), mock(TabNameRenderer.Input.class));
+    }
+
+    private void linkPeers() {
+        TabListConfig.peerSync = new PeerConfig("survival", "Survival", 1, List.of(), "", 5);
+        PeerSync peerSync = mock(PeerSync.class);
+        when(peerSync.snapshots()).thenAnswer(invocation -> snapshots);
+        doAnswer(invocation -> publishes.add(invocation.getArgument(0))).when(peerSync).publish(any());
+        try {
+            Field field = TabListUpdater.class.getDeclaredField("peerSync");
+            field.setAccessible(true);
+            field.set(updater, peerSync);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    private void assertPublishedOnce(Runnable change, Object expected, Function<PeerSnapshot.Player, ?> field) {
+        forgetTicks();
+        change.run();
+        ticks(5);
+        assertEquals(1, publishes.size());
+        assertEquals(expected, field.apply(published(alex)));
+        variables.verify(() -> TabListVariables.peerName(any()));
+        ticks(100);
+        assertEquals(1, publishes.size());
+        assertEquals(List.of(), namePackets);
+    }
+
+    private PeerSnapshot.Player published(ServerPlayer player) {
+        return publishes.get(publishes.size() - 1).stream()
+                .filter(row -> row.uuid().equals(player.getUUID())).findFirst().orElseThrow();
+    }
+
+    private String peerName(ServerPlayer player) {
+        NameCosmetics equipped = cosmetics.getOrDefault(player.getUUID(), NameCosmetics.EMPTY);
+        String nickname = nicknames.getOrDefault(player.getUUID(), "");
+        return equipped.isEmpty() && nickname.isEmpty() ? null
+                : titleColors.getOrDefault(player.getUUID(), "") + equipped.title() + "|"
+                + (equipped.nameRgb().isEmpty() ? "" : equipped.nameRgb()) + "|" + nickname;
+    }
+
     private void update() {
         updater.updateSorting(server, players -> chatRefreshes.add(List.copyOf(players)));
     }
@@ -524,12 +850,25 @@ class SortingTeamLifecycleTest {
         return names.get(player);
     }
 
+    private static GameProfile profile(UUID uuid, String name, Property textures) {
+        //? if >=1.21.9 {
+        /*return new GameProfile(uuid, name, new com.mojang.authlib.properties.PropertyMap(
+                com.google.common.collect.ImmutableMultimap.of("textures", textures)));*/
+        //?} else {
+        GameProfile profile = new GameProfile(uuid, name);
+        profile.getProperties().put("textures", textures);
+        return profile;
+        //?}
+    }
+
     private ServerPlayer player(String name) {
         UUID uuid = uuid(name);
         ServerPlayer player = mock(ServerPlayer.class);
         names.put(player, name);
         when(player.getUUID()).thenReturn(uuid);
         when(player.getGameProfile()).thenReturn(new GameProfile(uuid, name));
+        player.connection = mock(ServerGamePacketListenerImpl.class);
+        changeName(player);
         ServerLevel level = mock(ServerLevel.class);
         when(level.getServer()).thenReturn(server);
         //? if >=1.21.9 {
