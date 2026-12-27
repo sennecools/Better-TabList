@@ -39,6 +39,19 @@ class ServerMetricsResolverTest {
     }
 
     @Test
+    void sharesFormattedValuesAcrossTemplatesAndRefreshesWhenTheSampleChanges() {
+        ServerMetrics first = new ServerMetrics(20.0, 19.0, 18.0, 35.0, 47.0, 55.0);
+        assertEquals("&a19.0 &a20.0 &e47.0 &a35.0",
+                ServerMetricsResolver.replacePlaceholders("#CTPS_1M #CTPS #CMSPT_P95 #CMSPT", () -> first));
+        assertEquals("&a20.0 18.0 &e47.0",
+                ServerMetricsResolver.replacePlaceholders("#CTPS #TPS_5M #CMSPT_P95", () -> first));
+
+        ServerMetrics second = new ServerMetrics(14.0, 16.0, 17.0, 55.0, 63.0, 95.0);
+        assertEquals("&c14.0 17.0 &c63.0",
+                ServerMetricsResolver.replacePlaceholders("#CTPS #TPS_5M #CMSPT_P95", () -> second));
+    }
+
+    @Test
     void leavesTemplatesWithoutMetricsUntouched() {
         assertEquals("{name} #AFK", ServerMetricsResolver.replacePlaceholders("{name} #AFK", () -> {
             throw new AssertionError("Templates without metrics must not poll the provider");

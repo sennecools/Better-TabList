@@ -6,14 +6,36 @@ import net.minecraft.server.MinecraftServer;
 
 import java.lang.management.ManagementFactory;
 import java.lang.ref.WeakReference;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /** Performance placeholders inspired by MihailDenisov's LPintegration branch. */
 public final class ServerMetricsResolver {
 
+    // Longer names must be replaced before their shorter aliases.
+    private static final List<MetricPlaceholder> PLACEHOLDERS = List.of(
+            new MetricPlaceholder("#CTPS_1M", metrics -> coloredTps(metrics.tps1m())),
+            new MetricPlaceholder("#CTPS_5M", metrics -> coloredTps(metrics.tps5m())),
+            new MetricPlaceholder("#CMSPT_P95", metrics -> coloredMspt(metrics.mspt95p())),
+            new MetricPlaceholder("#TPS_1M", metrics -> format(metrics.tps1m())),
+            new MetricPlaceholder("#TPS_5M", metrics -> format(metrics.tps5m())),
+            new MetricPlaceholder("#MSPT_P95", metrics -> format(metrics.mspt95p())),
+            new MetricPlaceholder("#CTPS", metrics -> coloredTps(metrics.tps())),
+            new MetricPlaceholder("#CMSPT", metrics -> coloredMspt(metrics.mspt())),
+            new MetricPlaceholder("#CCPU", metrics -> coloredCpu(metrics.cpu())),
+            new MetricPlaceholder("#TPS", metrics -> format(metrics.tps())),
+            new MetricPlaceholder("#MSPT", metrics -> format(metrics.mspt())),
+            new MetricPlaceholder("#CPU", metrics -> format(metrics.cpu()))
+    );
+
     private static WeakReference<Object> cachedServer = new WeakReference<>(null);
     private static ServerMetrics cachedMetrics;
+    private static ServerMetrics formattedFor;
+    private static final Map<String, String> formattedValues = new HashMap<>();
 
     private ServerMetricsResolver() {
     }
@@ -21,6 +43,8 @@ public final class ServerMetricsResolver {
     public static void reset() {
         cachedServer.clear();
         cachedMetrics = null;
+        formattedFor = null;
+        formattedValues.clear();
     }
 
     public static String replacePlaceholders(String text, MinecraftServer server) {
@@ -33,20 +57,23 @@ public final class ServerMetricsResolver {
                 && !text.contains("#CPU") && !text.contains("#CCPU")) return text;
 
         ServerMetrics metrics = supplier.get();
-        // Longer names must be replaced before their shorter aliases.
-        return text
-                .replace("#CTPS_1M", coloredTps(metrics.tps1m()))
-                .replace("#CTPS_5M", coloredTps(metrics.tps5m()))
-                .replace("#CMSPT_P95", coloredMspt(metrics.mspt95p()))
-                .replace("#TPS_1M", format(metrics.tps1m()))
-                .replace("#TPS_5M", format(metrics.tps5m()))
-                .replace("#MSPT_P95", format(metrics.mspt95p()))
-                .replace("#CTPS", coloredTps(metrics.tps()))
-                .replace("#CMSPT", coloredMspt(metrics.mspt()))
-                .replace("#CCPU", colored(metrics.cpu(), metrics.cpu() <= 60.0 ? "&a" : metrics.cpu() <= 85.0 ? "&e" : "&c"))
-                .replace("#TPS", format(metrics.tps()))
-                .replace("#MSPT", format(metrics.mspt()))
-                .replace("#CPU", format(metrics.cpu()));
+        if (formattedFor != metrics) {
+            formattedFor = metrics;
+            formattedValues.clear();
+        }
+
+        for (MetricPlaceholder placeholder : PLACEHOLDERS) {
+            String token = placeholder.token();
+            if (!text.contains(token)) continue;
+
+            String value = formattedValues.get(token);
+            if (value == null) {
+                value = placeholder.formatter().apply(metrics);
+                formattedValues.put(token, value);
+            }
+            text = text.replace(token, value);
+        }
+        return text;
     }
 
     private static ServerMetrics resolve(MinecraftServer server) {
@@ -101,6 +128,10 @@ public final class ServerMetricsResolver {
         return colored(value, value <= 40.0 ? "&a" : value <= 50.0 ? "&e" : "&c");
     }
 
+    private static String coloredCpu(double value) {
+        return colored(value, value <= 60.0 ? "&a" : value <= 85.0 ? "&e" : "&c");
+    }
+
     private static String colored(double value, String color) {
         return Double.isFinite(value) ? color + format(value) : "N/A";
     }
@@ -108,4 +139,6 @@ public final class ServerMetricsResolver {
     private static String format(double value) {
         return Double.isFinite(value) ? String.format(Locale.ROOT, "%.1f", value) : "N/A";
     }
+
+    private record MetricPlaceholder(String token, Function<ServerMetrics, String> formatter) {}
 }
