@@ -3,6 +3,7 @@ package com.sennecools.tablist;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 public record PeerSnapshot(String serverName, String serverTag, List<Player> players) {
 
@@ -13,13 +14,23 @@ public record PeerSnapshot(String serverName, String serverTag, List<Player> pla
     }
 
     public record Player(UUID uuid, String name, int level, String textureValue, String textureSignature,
-                         String prefix, int playtimeHours, Integer rankTier) {
+                         String prefix, int playtimeHours, Integer rankTier, String styledName) {
 
-        // Peers running an older version omit prefix and rankTier; an unknown tier stays null.
+        static final int MAX_STYLED_NAME_TEXT = 192;
+        static final int MAX_STYLED_NAME_LENGTH = 4096;
+        private static final Pattern FORMATTING_CODE = Pattern.compile("\u00A7[0-9a-fk-orxA-FK-ORX]");
+
+        // Peers running an older version omit prefix, rankTier and styledName; an unknown tier or style stays null.
         public Player {
             Objects.requireNonNull(uuid, "uuid");
             Objects.requireNonNull(name, "name");
             prefix = Objects.requireNonNullElse(prefix, "");
+            styledName = isUsable(styledName) ? styledName : null;
+        }
+
+        public Player(UUID uuid, String name, int level, String textureValue, String textureSignature,
+                      String prefix, int playtimeHours, Integer rankTier) {
+            this(uuid, name, level, textureValue, textureSignature, prefix, playtimeHours, rankTier, null);
         }
 
         public Player(UUID uuid, String name, int level, String textureValue, String textureSignature,
@@ -29,6 +40,15 @@ public record PeerSnapshot(String serverName, String serverTag, List<Player> pla
 
         public Player(UUID uuid, String name, int level) {
             this(uuid, name, level, null, null, "", 0);
+        }
+
+        private static boolean isUsable(String styledName) {
+            if (styledName == null || styledName.length() > MAX_STYLED_NAME_LENGTH
+                    || styledName.chars().anyMatch(Character::isISOControl)) {
+                return false;
+            }
+            String text = FORMATTING_CODE.matcher(styledName).replaceAll("");
+            return !text.isBlank() && text.length() <= MAX_STYLED_NAME_TEXT;
         }
     }
 }
