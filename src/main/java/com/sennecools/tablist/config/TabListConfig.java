@@ -124,14 +124,16 @@ public class TabListConfig {
                     """.stripTrailing());
             needsSave |= setDefaultIfMissing(config, "appearance.show_cosmetics", true,
                     """
-                    true  = {name} also shows the player's equipped title, badge and name gradient (Better Leveling).
-                    false = {name} shows only the name. Your name format itself is never changed.
-                    A {title} or {badge} you placed in the name format stays there and is not shown twice.
+                    true  = {name} also shows the player's equipped badge, title and name gradient (Better Leveling).
+                    false = {name} adds none of these. FTB Essentials nicknames stay visible.
+                    Your name format itself is never changed. If it contains {title} or {badge}, only the ones
+                    you placed are shown. In a list with several columns, added titles may be shortened or left out.
                     """.stripTrailing());
             needsSave |= setDefaultIfMissing(config, "appearance.update_interval", 500,
                     """
-                    Refresh delay in MILLISECONDS. 500 = twice per second; 1000 = once per second.
+                    Header and footer refresh delay in MILLISECONDS. 500 = twice per second; 1000 = once per second.
                     Range: 1-10000. Default: 500. Actual updates happen on server ticks (normally 50 ms).
+                    Names and sorting do not use this: they are checked every 5 and every 10 server ticks.
                     """.stripTrailing());
             needsSave |= setDefaultIfMissing(config, "appearance.animation_interval", 4,
                     """

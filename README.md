@@ -128,7 +128,7 @@ metrics_provider = "VANILLA"
 | `name_formatting_provider` | Where ranks and prefixes come from: `"NONE"`, `"FTB"` (FTB Ranks) or `"LP"` (LuckPerms). New configs start with `"FTB"`, which is harmless without FTB Ranks |
 | `display_name_format` | How each name looks in the list. See [Placeholders](#placeholders) |
 | `show_cosmetics` | `true` (default) lets `{name}` also show Better Leveling cosmetics. See [Titles, badges and nicknames](#titles-badges-and-nicknames) |
-| `update_interval` | Milliseconds between header and footer refreshes, 1 to 10000. `500` is twice per second. Names do not wait for this: they are checked every 5 server ticks and sent only when they changed |
+| `update_interval` | Milliseconds between header and footer refreshes, 1 to 10000. `500` is twice per second. Names and sorting do not use this: names are checked every 5 server ticks and sorting every 10 |
 | `animation_interval` | Refreshes before the next header or footer frame, 1 to 200. `4` with `update_interval = 500` is every 2 seconds |
 | `sort_mode` | `"NONE"`, `"ALPHABETICAL"` or `"RANK"`. See [Rank order](#rank-order) |
 | `[rank_gradients]` | Optional rank colors, empty by default. See [Rank gradients](#rank-gradients) |
@@ -157,12 +157,17 @@ sort_mode = "RANK"
 With Better Leveling installed, `{name}` in `display_name_format` shows the player's equipped badge and title before the name,
 and colors the name with the equipped name gradient. This also works with your own format. The mod never rewrites it.
 
-- **Turn it off:** set `show_cosmetics = false` under `[appearance]`.
-- **Choose the place yourself:** put `{title}` or `{badge}` in the format. It then shows there, and not a second time.
+- **Turn it off:** set `show_cosmetics = false` under `[appearance]`. `{name}` then adds no title, badge or gradient. Nicknames
+  stay.
+- **Choose the place yourself:** put `{title}` or `{badge}` in the format. Only the ones you place are then shown, so add both if
+  you want both.
 - **Colors:** title and badge colors come from Better Leveling's name tags, so leave its `nameTags` setting on. Its
   `tabListNames` setting can stay as it is.
 - **Nicknames:** with FTB Essentials installed, `{name}` shows the player's nickname. It is shown as plain text, so color codes
   and placeholders inside a nickname do nothing.
+- **Long names:** when the list has several columns, titles added by `{name}` may be shortened or left out to keep the name and
+  ping readable. An exceptionally long nickname is shortened last. Real player names are never shortened. The server cannot see
+  a player's window size, so it aims for a screen 640 GUI pixels wide. On a smaller one, long rows can still be tight.
 
 ### Rank order
 

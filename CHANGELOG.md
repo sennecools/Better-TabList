@@ -1,9 +1,10 @@
 ## What's New in 1.11.0
 
-- `{name}` in `display_name_format` now also shows the player's equipped Better Leveling badge and title, and colors the name with the equipped name gradient. Existing custom formats get this without a change and are never rewritten. A `{title}` or `{badge}` you placed yourself stays where it is and is not shown twice.
-- Added `show_cosmetics` (default `true`) to turn this off.
+- `{name}` in `display_name_format` now also shows the player's equipped Better Leveling badge and title, and colors the name with the equipped name gradient. Existing custom formats get this without a change and are never rewritten. If your format contains `{title}` or `{badge}`, only the ones you placed are shown.
+- Added `show_cosmetics` (default `true`). Set it to `false` to leave out these added titles, badges and gradients; nicknames stay.
 - `{name}` now shows the player's FTB Essentials nickname, as plain text. FTB Essentials stays optional.
-- Names now refresh on their own schedule instead of waiting for `update_interval`, which still sets the pace of the header and footer. A name is only sent again when something in it changed.
+- In a list with several columns, added titles may be shortened or left out to keep names and ping readable. Exceptionally long nicknames are shortened last, and real player names never. The server aims for a screen 640 GUI pixels wide, because it cannot see a player's window size.
+- `update_interval` now only sets the pace of the header and footer. Names are checked every 5 server ticks and sorting every 10. A name is only sent again when something in it changed.
 - Players from linked servers now show their title, badge, name gradient and nickname too.
 - Linked servers that both run 1.11.0 now pass on changes without waiting for the next poll. `pollIntervalSeconds` still applies with older servers and after errors.
 - To go back to 1.10.1, put the old JAR back. The config files can stay as they are.
