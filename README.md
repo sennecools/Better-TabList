@@ -25,7 +25,7 @@ Install it on the server only. Players join with a normal client and need nothin
 <img src="docs/images/hero.png" width="820" alt="Better TabList in game with a gradient header, player status names and a server status footer">
 
 > [!NOTE]
-> This page describes version 1.10.1 on `main`. The version badge shows the latest published release. If that is older, some
+> This page describes version 1.11.0 on `main`. The version badge shows the latest published release. If that is older, some
 > features below are not in it yet: check the [changelog](CHANGELOG.md) or [build from source](#building).
 
 <!-- /github-only -->
@@ -45,7 +45,8 @@ Better Leveling. There is one more example: [animated minimal](docs/examples/ani
 - **Animated header and footer** with as many frames as you like.
 - **Colors and gradients:** `&` codes, `&#RRGGBB` or `<#RRGGBB>` hex colors and gradients with two or more colors.
 - **Rotating footer tips** on their own timer.
-- **Player names** that can show dimension, health, ping, game mode and ranks.
+- **Player names** that can show dimension, health, ping, game mode, ranks and
+  [titles, badges, name gradients and nicknames](#titles-badges-and-nicknames).
 - **AFK detection:** idle players turn grey and can get an `#AFK` label.
 - **Sorting** by name, or by rank in [11 tiers](#rank-order) from owner to regular players.
 - **Rank gradients** on rank labels in the tab list, overhead name tags and, on NeoForge, chat.
@@ -67,9 +68,10 @@ These mods are optional. Better TabList works without them and uses them when th
 
 - **LuckPerms:** prefixes, suffixes, groups and sorting by rank when FTB Ranks has none.
 - **FTB Ranks:** rank prefixes, rank names, name formats and sorting by rank.
+- **FTB Essentials:** nicknames.
 - **spark:** rolling TPS and MSPT statistics.
 - **[SimpleEconomy](https://modrinth.com/mod/simple-economies):** player balances.
-- **[Better Leveling](https://github.com/sennecools/Better-Leveling):** level, XP, star, title and badge.
+- **[Better Leveling](https://github.com/sennecools/Better-Leveling):** level, XP, star, title, badge and name gradient.
 
 ## Quick Start
 
@@ -100,6 +102,7 @@ footer_tips = ["&7Be kind to each other", "&7Press &fF3 &7to see your coordinate
 tip_interval_seconds = 15
 name_formatting_provider = "NONE"
 display_name_format = "{name} &7#AFK"
+show_cosmetics = true
 update_interval = 500
 animation_interval = 4
 
@@ -124,7 +127,8 @@ metrics_provider = "VANILLA"
 | `tip_interval_seconds` | Seconds before the next tip, 1 to 3600 |
 | `name_formatting_provider` | Where ranks and prefixes come from: `"NONE"`, `"FTB"` (FTB Ranks) or `"LP"` (LuckPerms). New configs start with `"FTB"`, which is harmless without FTB Ranks |
 | `display_name_format` | How each name looks in the list. See [Placeholders](#placeholders) |
-| `update_interval` | Milliseconds between refreshes, 1 to 10000. `500` is twice per second |
+| `show_cosmetics` | `true` (default) lets `{name}` also show Better Leveling cosmetics. See [Titles, badges and nicknames](#titles-badges-and-nicknames) |
+| `update_interval` | Milliseconds between header and footer refreshes, 1 to 10000. `500` is twice per second. Names do not wait for this: they are checked every 5 server ticks and sent only when they changed |
 | `animation_interval` | Refreshes before the next header or footer frame, 1 to 200. `4` with `update_interval = 500` is every 2 seconds |
 | `sort_mode` | `"NONE"`, `"ALPHABETICAL"` or `"RANK"`. See [Rank order](#rank-order) |
 | `[rank_gradients]` | Optional rank colors, empty by default. See [Rank gradients](#rank-gradients) |
@@ -147,6 +151,18 @@ display_name_format = "{prefix}{name}{suffix} &7#AFK"
 [sorting]
 sort_mode = "RANK"
 ```
+
+### Titles, badges and nicknames
+
+With Better Leveling installed, `{name}` in `display_name_format` shows the player's equipped badge and title before the name,
+and colors the name with the equipped name gradient. This also works with your own format. The mod never rewrites it.
+
+- **Turn it off:** set `show_cosmetics = false` under `[appearance]`.
+- **Choose the place yourself:** put `{title}` or `{badge}` in the format. It then shows there, and not a second time.
+- **Colors:** title and badge colors come from Better Leveling's name tags, so leave its `nameTags` setting on. Its
+  `tabListNames` setting can stay as it is.
+- **Nicknames:** with FTB Essentials installed, `{name}` shows the player's nickname. It is shown as plain text, so color codes
+  and placeholders inside a nickname do nothing.
 
 ### Rank order
 
@@ -246,7 +262,10 @@ Creative server:
 | `listenPort` | Free port for this server's `/players` endpoint, not your Minecraft port. `0` turns sync off |
 | `peers` | Addresses of the other servers, as `http://127.0.0.1:<their listenPort>/players`. Only addresses on this machine are accepted |
 | `syncToken` | Optional shared secret without spaces, the same on every server. Without it, any program on the machine can read the player list |
-| `pollIntervalSeconds` | Seconds between polls, 1 to 3600 (default 5) |
+| `pollIntervalSeconds` | Seconds between polls of a server on 1.10.1 or older, or after an error, 1 to 3600 (default 5). Servers that both run 1.11.0 or newer pass on changes without waiting for it |
+
+Players from a server on 1.11.0 or newer also show their title, badge, name gradient and nickname. Older servers do not send
+or show these, so names stay plain there. You can update linked servers one at a time.
 
 With `sort_mode = "RANK"`, local and remote players share one list in the same rank order. Servers on an older
 version do not send ranks, so their players are listed with everyone else until you update that server.
@@ -270,8 +289,9 @@ curl -H "Authorization: Bearer replace-with-a-long-random-secret" http://127.0.0
 **Limitations**
 
 - The endpoint listens on loopback only. Servers on different machines, or in containers with separate networks, cannot reach each other.
-- Remote players refresh once per poll, so joins and leaves can show up to about `pollIntervalSeconds` late.
-- When a poll fails, that server's players are removed until a later poll succeeds.
+- If either server runs 1.10.1 or older, remote players refresh once per poll. Joins and leaves can then show up to about
+  `pollIntervalSeconds` late, and other changes up to about twice that.
+- When a request fails, that server's players are removed until a later one succeeds.
 - Remote entries are display only.
 - Skins need the signed skin data that online-mode accounts have. Other players show a default skin.
 - `syncToken` is stored as plain text, so keep the file private and never reuse a password.
@@ -354,6 +374,11 @@ These need the spark mod and `metrics_provider = "SPARK"`.
 
 **The footer mentions commands my server does not have.**
 Those are the sample tips. Edit `footer_tips`, or set it to `[]`.
+
+**How do I go back to 1.10.1?**
+Stop the server, replace the 1.11.0 JAR with the 1.10.1 JAR and start it again. Both config files can stay: 1.10.1 ignores
+`show_cosmetics`. Linked servers can go back one at a time; they then use plain names and normal polling.
+To hide only the cosmetics, set `show_cosmetics = false` and run `/tablist reload` instead.
 
 ## Support
 
