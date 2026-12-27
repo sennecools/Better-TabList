@@ -161,13 +161,16 @@ and colors the name with the equipped name gradient. This also works with your o
   stay.
 - **Choose the place yourself:** put `{title}` or `{badge}` in the format. Only the ones you place are then shown, so add both if
   you want both.
-- **Colors:** title and badge colors come from Better Leveling's name tags, so leave its `nameTags` setting on. Its
-  `tabListNames` setting can stay as it is.
+- In `config/betterleveling/config.json`, set `presentation.tabListNames` to `false` so only Better TabList formats the row.
+  If both mods format it, Better Leveling can add a second, full title when the first is shortened in a crowded list.
+- On NeoForge, keep `presentation.nameTags` set to `true` for the title and badge colors used in chat. Without a styled name
+  tag, including on Fabric, titles use gold and badges use white. The equipped name gradient still works.
 - **Nicknames:** with FTB Essentials installed, `{name}` shows the player's nickname. It is shown as plain text, so color codes
   and placeholders inside a nickname do nothing.
 - **Long names:** when the list has several columns, titles added by `{name}` may be shortened or left out to keep the name and
   ping readable. An exceptionally long nickname is shortened last. Real player names are never shortened. The server cannot see
-  a player's window size, so it aims for a screen 640 GUI pixels wide. On a smaller one, long rows can still be tight.
+  a player's window size, so it aims for a screen 640 GUI pixels wide. On smaller screens or with more than 40 players,
+  even the name, rank and hours alone can exceed the space in a vanilla column.
 
 ### Rank order
 
