@@ -20,6 +20,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -35,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PlayerPlaceholdersTest {
@@ -295,14 +297,96 @@ class PlayerPlaceholdersTest {
         Map<UUID, Progress> players = new HashMap<>(Map.of(ALEX, new Progress(1, 0L, 0, null, null), STEVE, ALEX_PROGRESS));
         BetterLevelingIntegration leveling = BetterLevelingIntegration.load(STUBS);
         try (var api = installLeveling(STUBS, players)) {
-            assertFalse(leveling.progress(ALEX).hasCosmetic());
-            assertTrue(leveling.progress(STEVE).hasCosmetic());
+            assertEquals(NameCosmetics.EMPTY, cosmetics(leveling, ALEX));
+            assertEquals(new NameCosmetics("Archmage", "*", List.of()), cosmetics(leveling, STEVE));
             assertNull(leveling.progress(UNKNOWN));
 
             players.put(ALEX, new Progress(1, 0L, 0, null, null, List.of(0x00FF00)));
 
-            assertTrue(leveling.progress(ALEX).hasCosmetic());
+            assertEquals(new NameCosmetics("", "", List.of(0x00FF00)), cosmetics(leveling, ALEX));
         }
+        assertEquals(NameCosmetics.EMPTY, cosmetics(leveling, STEVE));
+    }
+
+    @Test
+    void cosmeticsAreEmptyWithoutAUsableApi() throws Exception {
+        TrackingLoader missing = new TrackingLoader(name -> name.startsWith("com.betterleveling."));
+        assertEquals(NameCosmetics.EMPTY, cosmetics(null, ALEX));
+        assertEquals(NameCosmetics.EMPTY, cosmetics(BetterLevelingIntegration.load(missing), ALEX));
+
+        try (var api = install(STUBS, "com.betterleveling.api.internal.ApiInstaller",
+                ProgressionViewSource.class.getName(), (proxy, method, args) -> {
+                    throw new IllegalStateException("progression failure");
+                })) {
+            assertEquals(NameCosmetics.EMPTY, cosmetics(BetterLevelingIntegration.load(STUBS), ALEX));
+        }
+    }
+
+    @Test
+    void cosmeticTemplateSyntaxStaysLiteral() throws Exception {
+        String title = "&c{balance} #TPS <gradient:#ff0000:#00ff00>Mage</gradient>";
+
+        assertEquals(new NameCosmetics(title, "&l", List.of(0xFF0000, 0x0000FF)),
+                cosmetics(view(Optional.of(title), Optional.of("&l"), List.of(0xFF0000, 0x0000FF))));
+    }
+
+    @Test
+    void cosmeticTextLosesFormattingCodesLineBreaksAndBrokenSurrogates() throws Exception {
+        assertEquals(new NameCosmetics("Archmage", "\uD83D\uDC51", List.of()),
+                cosmetics(view(Optional.of("\u00A76Arch\n\u00A7\u00A7lma\u2028g\u0000e\u00A7"),
+                        Optional.of("\uD83D\uD83D\uDC51\uDC51"), List.of())));
+    }
+
+    @Test
+    void blankCosmeticsCountAsUnequipped() throws Exception {
+        NameCosmetics blank = cosmetics(view(Optional.of(" \t"), Optional.of("\u00A7a"), List.of()));
+
+        assertEquals(NameCosmetics.EMPTY, blank);
+        assertTrue(blank.isEmpty());
+    }
+
+    @Test
+    void oversizedCosmeticsAreBoundedOnWholeCodePoints() throws Exception {
+        String crown = "\uD83D\uDC51";
+        NameCosmetics bounded = cosmetics(view(Optional.of(crown.repeat(100_000)), Optional.of(crown.repeat(100_000)),
+                Collections.nCopies(100_000, 0x00FF00)));
+
+        assertEquals(crown.repeat(NameCosmetics.MAX_TITLE_CODE_POINTS), bounded.title());
+        assertEquals(crown.repeat(NameCosmetics.MAX_BADGE_CODE_POINTS), bounded.badge());
+        assertEquals(Collections.nCopies(NameCosmetics.MAX_NAME_STOPS, 0x00FF00), bounded.nameRgb());
+        assertEquals(NameCosmetics.EMPTY,
+                cosmetics(view(Optional.of("\u00A7a".repeat(100_000) + "Mage"), Optional.empty(), List.of())));
+    }
+
+    @Test
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    void malformedNameGradientKeepsTitleAndBadge() throws Exception {
+        NameCosmetics withoutGradient = new NameCosmetics("Archmage", "*", List.of());
+        List<List> malformed = Arrays.asList(null, Arrays.asList(0xFF0000, null), List.of(0xFF0000, "#00ff00"),
+                List.of(-1), List.of(0x1000000));
+
+        for (List gradient : malformed) {
+            assertEquals(withoutGradient, cosmetics(view(Optional.of("Archmage"), Optional.of("*"), gradient)),
+                    String.valueOf(gradient));
+        }
+    }
+
+    @Test
+    void missingTitleOrBadgeKeepsTheOtherCosmetics() throws Exception {
+        assertEquals(new NameCosmetics("", "*", List.of(0xFF0000)),
+                cosmetics(view(null, Optional.of("*"), List.of(0xFF0000))));
+        assertEquals(new NameCosmetics("Archmage", "", List.of(0xFF0000)),
+                cosmetics(view(Optional.of("Archmage"), null, List.of(0xFF0000))));
+    }
+
+    @Test
+    void cosmeticsDoNotChangeAfterReading() throws Exception {
+        List<Integer> gradient = new ArrayList<>(List.of(0xFF0000, 0x0000FF));
+        NameCosmetics cosmetics = cosmetics(view(Optional.empty(), Optional.empty(), gradient));
+        gradient.clear();
+
+        assertEquals(List.of(0xFF0000, 0x0000FF), cosmetics.nameRgb());
+        assertThrows(UnsupportedOperationException.class, () -> cosmetics.nameRgb().add(1));
     }
 
     @Test
@@ -330,8 +414,8 @@ class PlayerPlaceholdersTest {
             BetterLevelingIntegration leveling = BetterLevelingIntegration.load(loader);
 
             assertNotNull(leveling);
-            assertTrue(leveling.progress(ALEX).hasCosmetic());
-            assertFalse(leveling.progress(STEVE).hasCosmetic());
+            assertEquals(new NameCosmetics("Archmage", "", List.of()), cosmetics(leveling, ALEX));
+            assertEquals(NameCosmetics.EMPTY, cosmetics(leveling, STEVE));
             assertEquals("[||42|7|3|Archmage|]", PlayerPlaceholders.load(LEVELING::equals, loader).expand(TEMPLATE, ALEX));
         }
     }
@@ -375,9 +459,16 @@ class PlayerPlaceholdersTest {
             PlayerPlaceholders placeholders = PlayerPlaceholders.load(LEVELING::equals, loader);
             assertEquals(NOTHING, placeholders.expand(TEMPLATE, ALEX));
 
-            try (var leveling = installLeveling(loader, Map.of(ALEX, ALEX_PROGRESS))) {
+            BetterLevelingIntegration integration = BetterLevelingIntegration.load(loader);
+            assertEquals(NameCosmetics.EMPTY, cosmetics(integration, ALEX));
+
+            try (var leveling = installLeveling(loader, Map.of(ALEX, ALEX_PROGRESS,
+                    STEVE, new Progress(1, 0L, 0, "Mythic", "\u265B", List.of(0xFF0000, 0x0000FF))))) {
                 assertEquals(LEVELING_ONLY, placeholders.expand(TEMPLATE, ALEX));
                 assertEquals(42, placeholders.level(ALEX));
+                assertEquals(new NameCosmetics("Archmage", "*", List.of()), cosmetics(integration, ALEX));
+                assertEquals(new NameCosmetics("Mythic", "\u265B", List.of(0xFF0000, 0x0000FF)),
+                        cosmetics(integration, STEVE));
             }
 
             assertEquals(NOTHING, placeholders.expand(TEMPLATE, ALEX));
@@ -397,8 +488,23 @@ class PlayerPlaceholdersTest {
 
     private static boolean hasCosmetic(Progress progress) throws Exception {
         try (var leveling = installLeveling(STUBS, Map.of(ALEX, progress))) {
-            return BetterLevelingIntegration.load(STUBS).progress(ALEX).hasCosmetic();
+            return !cosmetics(BetterLevelingIntegration.load(STUBS), ALEX).isEmpty();
         }
+    }
+
+    private static NameCosmetics cosmetics(BetterLevelingIntegration leveling, UUID player) {
+        return BetterLevelingIntegration.cosmetics(leveling, player);
+    }
+
+    private static NameCosmetics cosmetics(PlayerProgressionView view) throws Exception {
+        try (var leveling = install(STUBS, "com.betterleveling.api.internal.ApiInstaller",
+                ProgressionViewSource.class.getName(), (proxy, method, args) -> Optional.of(view))) {
+            return cosmetics(BetterLevelingIntegration.load(STUBS), ALEX);
+        }
+    }
+
+    private static PlayerProgressionView view(Optional<String> title, Optional<String> badge, List<Integer> gradient) {
+        return new PlayerProgressionView(ALEX, 1, 0L, 100L, 0, "s", title, badge, gradient, "[s1]");
     }
 
     private static AutoCloseable installEconomy(ClassLoader loader, Map<UUID, Long> balances) throws Exception {

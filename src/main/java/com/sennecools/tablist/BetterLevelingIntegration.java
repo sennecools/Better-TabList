@@ -43,8 +43,17 @@ final class BetterLevelingIntegration {
 
     /** Whether the player has a title, badge or name gradient equipped; false without a usable Better Leveling. */
     static boolean hasCosmetic(UUID playerId) {
-        Progress progress = Loaded.INSTANCE == null ? null : Loaded.INSTANCE.progress(playerId);
-        return progress != null && progress.hasCosmetic();
+        return !cosmetics(playerId).isEmpty();
+    }
+
+    /** The player's equipped title, badge and name gradient; empty without a usable Better Leveling. */
+    static NameCosmetics cosmetics(UUID playerId) {
+        return cosmetics(Loaded.INSTANCE, playerId);
+    }
+
+    static NameCosmetics cosmetics(BetterLevelingIntegration leveling, UUID playerId) {
+        Progress progress = leveling == null ? null : leveling.progress(playerId);
+        return progress == null ? NameCosmetics.EMPTY : progress.cosmetics();
     }
 
     static BetterLevelingIntegration load(ClassLoader loader) {
@@ -141,19 +150,19 @@ final class BetterLevelingIntegration {
             return text(badge);
         }
 
-        boolean hasCosmetic() {
-            return title() != null || badge() != null || hasNameGradient();
+        NameCosmetics cosmetics() {
+            return new NameCosmetics(title(), badge(), nameRgb());
         }
 
-        private boolean hasNameGradient() {
+        private List<Integer> nameRgb() {
             if (nameGradientRgb == null) {
-                return false;
+                return List.of();
             }
             try {
-                return !((List<?>) nameGradientRgb.invokeExact(view)).isEmpty();
+                return NameCosmetics.stops((List<?>) nameGradientRgb.invokeExact(view));
             } catch (Throwable t) {
                 fail(t);
-                return false;
+                return List.of();
             }
         }
 
