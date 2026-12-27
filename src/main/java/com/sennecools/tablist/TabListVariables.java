@@ -35,19 +35,19 @@ public class TabListVariables {
     private static final Pattern HEX_CODE_IN_TEXT_PATTERN = Pattern.compile("&#[0-9a-fA-F]{6}|&x(&[0-9a-fA-F]){6}|</?#[0-9a-fA-F]{6}>");
     private static final Pattern LEADING_BLANK_PATTERN = Pattern.compile("\\G((?:\u00A7.)*)\\s+");
     private static final Pattern TRAILING_BLANK_PATTERN = Pattern.compile("(?:\u00A7.|\\s)+$");
+    private static final ThreadLocal<Boolean> READING_SHOWN_NAME = ThreadLocal.withInitial(() -> false);
     private static final int TICKS_PER_HOUR = 72_000;
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm");
 
     public static String tablistChars(String template, ServerPlayer player) {
-        //? if >=1.21.9 {
-        /*MinecraftServer server = player.level().getServer();*/
-        //?} else {
-        MinecraftServer server = player.getServer();
-        //?}
+        MinecraftServer server = server(player);
         if (server == null || template == null) return "";
+        return convertColorCodes(resolveServerPlaceholders(resolvePlayerPlaceholders(template, player), player, server));
+    }
 
-        String output = ServerMetricsResolver.replacePlaceholders(resolvePlayerPlaceholders(template, player), server);
+    private static String resolveServerPlaceholders(String template, ServerPlayer player, MinecraftServer server) {
+        String output = ServerMetricsResolver.replacePlaceholders(template, server);
 
         if (output.contains("#SERVERNAME")) {
             String name = TabListConfig.serverName != null ? TabListConfig.serverName : "";
@@ -79,11 +79,7 @@ public class TabListVariables {
             output = output.replace("#MAXPLAYERS", String.valueOf(server.getMaxPlayers()));
         }
         if (output.contains("#PLAYERNAME")) {
-            //? if >=1.21.9 {
-            /*output = output.replace("#PLAYERNAME", player.getGameProfile().name());*/
-            //?} else {
-            output = output.replace("#PLAYERNAME", player.getGameProfile().getName());
-            //?}
+            output = output.replace("#PLAYERNAME", profileName(player));
         }
         if (output.contains("#WORLD")) {
             //? if >=1.21.11 {
@@ -93,10 +89,7 @@ public class TabListVariables {
             //?}
         }
         if (output.contains("#AFK")) {
-            boolean afk = TabListConfig.afkEnabled
-                    && TabListUpdater.INSTANCE != null
-                    && TabListUpdater.INSTANCE.isPlayerAFK(player);
-            output = output.replace("#AFK", afk ? "AFK" : "");
+            output = output.replace("#AFK", isAfk(player) ? "AFK" : "");
         }
         if (output.contains("#DATE") || output.contains("#TIME")) {
             LocalDateTime now = LocalDateTime.now();
@@ -108,28 +101,84 @@ public class TabListVariables {
             }
         }
         output = output.replace("#N", "\n");
-        output = OptionalPlaceholders.INSTANCE.expand(output, player.getUUID());
-
-        return convertColorCodes(output);
+        return OptionalPlaceholders.INSTANCE.expand(output, player.getUUID());
     }
 
     public static String resolveDisplayName(ServerPlayer player) {
-        String displayName = buildDefaultDisplayName(player);
-
-        if (TabListConfig.afkEnabled
-                && TabListUpdater.INSTANCE != null
-                && TabListUpdater.INSTANCE.isPlayerAFK(player)) {
-            displayName = "\u00A77" + displayName.replaceAll("\u00A7[0-9a-fA-Fk-oK-OrRxX]", "");
-        }
-
-        return displayName;
+        return TabNameRenderer.render(nameInput(player));
     }
 
-    private static String buildDefaultDisplayName(ServerPlayer player) {
+    /** Everything the tab name depends on; cheaper to compare than to render. */
+    static TabNameRenderer.Input nameInput(ServerPlayer player) {
+        MinecraftServer server = server(player);
+        if (server == null) return nameInput(player, "", false);
+
         String ftbName = TabListConfig.nameFormattingProvider == NameFormattingProvider.FTB && FTBRanks.INSTANCE != null
                 ? ftbNameTemplate(FTBRanks.INSTANCE, player)
                 : null;
-        return tablistChars(composeDisplayNameTemplate(TabListConfig.displayNameFormat, ftbName), player);
+        String template = composeDisplayNameTemplate(TabListConfig.displayNameFormat, ftbName)
+                .replace("{name}", TabNameRenderer.NAME);
+        String line = resolvePlayerPlaceholders(template, player)
+                .replace("{title}", TabNameRenderer.TITLE)
+                .replace("{badge}", TabNameRenderer.BADGE);
+        return nameInput(player, resolveServerPlaceholders(line, player, server), isAfk(player));
+    }
+
+    /** The styled badge, title and name for linked servers, or null when only the plain profile name is left. */
+    static String peerName(ServerPlayer player) {
+        TabNameRenderer.Input input = nameInput(player, TabNameRenderer.NAME, false);
+        boolean plain = input.decoration().isEmpty() && input.name().rgb().isEmpty()
+                && input.name().text().equals(profileName(player));
+        return plain ? null : TabNameRenderer.render(input);
+    }
+
+    private static TabNameRenderer.Input nameInput(ServerPlayer player, String line, boolean afk) {
+        boolean named = line.contains(TabNameRenderer.NAME);
+        boolean placed = line.contains(TabNameRenderer.TITLE) || line.contains(TabNameRenderer.BADGE);
+        boolean automatic = named && TabListConfig.showCosmetics;
+        NameCosmetics cosmetics = placed || automatic
+                ? BetterLevelingIntegration.cosmetics(player.getUUID()) : NameCosmetics.EMPTY;
+        String nickname = named ? FTBEssentialsIntegration.nickname(player) : "";
+        String name = nickname.isEmpty() ? profileName(player) : nickname;
+        TabNameRenderer.Decoration decoration = cosmetics.title().isEmpty() && cosmetics.badge().isEmpty()
+                ? TabNameRenderer.Decoration.EMPTY
+                : TabNameRenderer.Decoration.of(cosmetics, name, shownName(player));
+        return new TabNameRenderer.Input(line,
+                new TabNameRenderer.Literal(name, automatic ? cosmetics.nameRgb() : List.of()),
+                decoration, automatic && !placed, afk);
+    }
+
+    /** The display name used in chat, or null when a mod builds that name from the tab name asked for here. */
+    private static Component shownName(ServerPlayer player) {
+        if (READING_SHOWN_NAME.get()) return null;
+        READING_SHOWN_NAME.set(true);
+        try {
+            return player.getDisplayName();
+        } finally {
+            READING_SHOWN_NAME.set(false);
+        }
+    }
+
+    private static boolean isAfk(ServerPlayer player) {
+        return TabListConfig.afkEnabled
+                && TabListUpdater.INSTANCE != null
+                && TabListUpdater.INSTANCE.isPlayerAFK(player);
+    }
+
+    private static MinecraftServer server(ServerPlayer player) {
+        //? if >=1.21.9 {
+        /*return player.level().getServer();*/
+        //?} else {
+        return player.getServer();
+        //?}
+    }
+
+    private static String profileName(ServerPlayer player) {
+        //? if >=1.21.9 {
+        /*return player.getGameProfile().name();*/
+        //?} else {
+        return player.getGameProfile().getName();
+        //?}
     }
 
     /** The FTB Ranks name format, with the rank's configured gradient in place of its prefix. */
@@ -150,11 +199,7 @@ public class TabListVariables {
     }
 
     public static String resolvePlayerPlaceholders(String format, ServerPlayer player) {
-        //? if >=1.21.9 {
-        /*String result = format.replace("{name}", player.getGameProfile().name());*/
-        //?} else {
-        String result = format.replace("{name}", player.getGameProfile().getName());
-        //?}
+        String result = format.replace("{name}", profileName(player));
 
         if (result.contains("{prefix}") || result.contains("{suffix}")
                 || result.contains("{primary_group}") || result.contains("{rank}")) {

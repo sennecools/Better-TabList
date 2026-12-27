@@ -6,12 +6,33 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.TextColor;
+//? if fabric {
+import com.mojang.authlib.GameProfile;
+import net.minecraft.SharedConstants;
+import net.minecraft.server.Bootstrap;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.PlayerList;
+import net.minecraft.stats.ServerStatsCounter;
+import net.minecraft.stats.Stats;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
+import org.mockito.MockedStatic;
+//?}
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class TabListVariablesTest {
@@ -509,4 +530,191 @@ class TabListVariablesTest {
     void displayNameFallsBackToPlainNameWithoutFtbName() {
         assertEquals("{star} {name} #AFK", TabListVariables.composeDisplayNameTemplate("{star} {display_name} #AFK", null));
     }
+
+    // ---- names of local players ----
+
+    //? if fabric {
+    @Nested
+    class LocalPlayers {
+
+        private static final String CROWN = "\u265B";
+
+        private final UUID id = new UUID(0, 1);
+        private final String previousFormat = TabListConfig.displayNameFormat;
+        private final boolean previousShowCosmetics = TabListConfig.showCosmetics;
+        private final boolean previousAfk = TabListConfig.afkEnabled;
+        private final NameFormattingProvider previousProvider = TabListConfig.nameFormattingProvider;
+        private final TabListUpdater previousUpdater = TabListUpdater.INSTANCE;
+
+        private MockedStatic<BetterLevelingIntegration> leveling;
+        private MockedStatic<FTBEssentialsIntegration> essentials;
+        private ServerPlayer player;
+
+        @BeforeAll
+        static void bootstrapMinecraft() {
+            SharedConstants.tryDetectVersion();
+            Bootstrap.bootStrap();
+        }
+
+        @BeforeEach
+        void join() {
+            TabListConfig.displayNameFormat = "&8[ATM10] {rank_prefix}&f{name}&7{playtime}";
+            TabListConfig.showCosmetics = true;
+            TabListConfig.afkEnabled = false;
+            TabListConfig.nameFormattingProvider = NameFormattingProvider.NONE;
+            TabListUpdater.INSTANCE = null;
+
+            MinecraftServer server = mock(MinecraftServer.class);
+            PlayerList players = mock(PlayerList.class);
+            when(server.getPlayerList()).thenReturn(players);
+            ServerStatsCounter stats = mock(ServerStatsCounter.class);
+            when(stats.getValue(Stats.CUSTOM.get(Stats.PLAY_TIME))).thenReturn(12 * 72_000);
+            player = mock(ServerPlayer.class);
+            when(player.getUUID()).thenReturn(id);
+            when(player.getGameProfile()).thenReturn(new GameProfile(id, "Alex"));
+            when(player.getStats()).thenReturn(stats);
+            //? if >=1.21.9 {
+            /*ServerLevel level = mock(ServerLevel.class);
+            when(level.getServer()).thenReturn(server);
+            when(player.level()).thenReturn(level);*/
+            //?} else {
+            when(player.getServer()).thenReturn(server);
+            //?}
+
+            leveling = mockStatic(BetterLevelingIntegration.class);
+            essentials = mockStatic(FTBEssentialsIntegration.class);
+            equip(NameCosmetics.EMPTY);
+            nickname("");
+        }
+
+        @AfterEach
+        void restoreSharedState() {
+            leveling.close();
+            essentials.close();
+            TabListConfig.displayNameFormat = previousFormat;
+            TabListConfig.showCosmetics = previousShowCosmetics;
+            TabListConfig.afkEnabled = previousAfk;
+            TabListConfig.nameFormattingProvider = previousProvider;
+            TabListUpdater.INSTANCE = previousUpdater;
+        }
+
+        private void equip(NameCosmetics cosmetics) {
+            leveling.when(() -> BetterLevelingIntegration.cosmetics(id)).thenReturn(cosmetics);
+        }
+
+        private void nickname(String nick) {
+            essentials.when(() -> FTBEssentialsIntegration.nickname(player)).thenReturn(nick);
+        }
+
+        private String shownText() {
+            return TabListVariables.parseColoredText(TabListVariables.resolveDisplayName(player)).getString();
+        }
+
+        @Test
+        void plainPlayerKeepsTheConfiguredLine() {
+            assertEquals(S + "8[ATM10] " + S + "fAlex" + S + "7  12h", TabListVariables.resolveDisplayName(player));
+            assertNull(TabListVariables.peerName(player));
+            verify(player, never()).getDisplayName();
+        }
+
+        @Test
+        void liveFormatShowsBadgeTitleAndNickname() {
+            equip(new NameCosmetics("Mythic", CROWN, List.of(0xFF0000, 0x0000FF)));
+            nickname("Al");
+
+            assertEquals("[ATM10] " + CROWN + " Mythic Al  12h", shownText());
+            assertTrue(TabListVariables.resolveDisplayName(player)
+                    .contains(RED + "A" + BLUE + "l"));
+        }
+
+        @Test
+        void colorsComeFromTheDisplayName() {
+            equip(new NameCosmetics("Ab", "", List.of()));
+            when(player.getDisplayName()).thenReturn(TabListVariables.parseColoredText(RED + "A" + BLUE + "b" + S + "r Alex"));
+
+            assertTrue(TabListVariables.resolveDisplayName(player).contains(RED + "A" + BLUE + "b" + S + "r "));
+        }
+
+        @Test
+        void displayNameThatAsksForTheTabNameDoesNotRecurse() {
+            equip(new NameCosmetics("Ab", "", List.of()));
+            when(player.getDisplayName()).thenAnswer(call -> {
+                assertEquals("[ATM10] Ab Alex  12h", shownText());
+                return TabListVariables.parseColoredText(RED + "Ab" + S + "r Alex");
+            });
+
+            assertTrue(TabListVariables.resolveDisplayName(player).contains(RED + "A" + RED + "b" + S + "r "));
+            assertTrue(TabListVariables.resolveDisplayName(player).contains(RED + "A" + RED + "b" + S + "r "));
+            verify(player, times(2)).getDisplayName();
+        }
+
+        @Test
+        void placeholdersInANicknameOrTitleStayText() {
+            equip(new NameCosmetics("{level} #TPS", "", List.of()));
+            nickname("&c{name}#PLAYERNAME#N");
+
+            assertEquals("[ATM10] {level} #TPS &c{name}#PLAYERNAME#N  12h", shownText());
+        }
+
+        @Test
+        void explicitPlaceholdersReplaceTheAutomaticPlacement() {
+            equip(new NameCosmetics("Mythic", CROWN, List.of()));
+            TabListConfig.displayNameFormat = "{name} &b{title}";
+            assertEquals(S + "bMythic", TabListVariables.resolveDisplayName(player).substring("Alex ".length()));
+
+            TabListConfig.displayNameFormat = "{badge}|{title}|{name}";
+            assertEquals(CROWN + "|Mythic|Alex", shownText());
+        }
+
+        @Test
+        void showCosmeticsOffKeepsNicknamesAndExplicitPlaceholders() {
+            TabListConfig.showCosmetics = false;
+            equip(new NameCosmetics("Mythic", CROWN, List.of(0xFF0000, 0x0000FF)));
+            nickname("Al");
+
+            assertEquals(S + "8[ATM10] " + S + "fAl" + S + "7  12h", TabListVariables.resolveDisplayName(player));
+            assertEquals("Al", TabListVariables.peerName(player));
+            TabListConfig.displayNameFormat = "{title} {name}";
+            assertEquals("Mythic Al", shownText());
+        }
+
+        @Test
+        void peerNameHasNoServerRankOrPlaytime() {
+            equip(new NameCosmetics("Mythic", CROWN, List.of(0xFF0000, 0x0000FF)));
+            TabListConfig.displayNameFormat = "{title} {name}";
+
+            assertEquals(CROWN + " Mythic Alex",
+                    TabListVariables.parseColoredText(TabListVariables.peerName(player)).getString());
+        }
+
+        @Test
+        void afkPlayerIsGreyInOwnTabOnly() {
+            equip(new NameCosmetics("Mythic", CROWN, List.of(0xFF0000, 0x0000FF)));
+            TabListConfig.afkEnabled = true;
+            TabListUpdater updater = mock(TabListUpdater.class);
+            when(updater.isPlayerAFK(player)).thenReturn(true);
+            TabListUpdater.INSTANCE = updater;
+
+            assertEquals(S + "7[ATM10] " + CROWN + " Mythic Alex  12h", TabListVariables.resolveDisplayName(player));
+            assertTrue(TabListVariables.peerName(player).contains(RED + "A"));
+        }
+
+        @Test
+        void inputOnlyChangesWithTheName() {
+            equip(new NameCosmetics("Mythic", CROWN, List.of(0xFF0000)));
+            TabNameRenderer.Input before = TabListVariables.nameInput(player);
+
+            assertEquals(before, TabListVariables.nameInput(player));
+            nickname("Al");
+            assertNotEquals(before, TabListVariables.nameInput(player));
+        }
+
+        @Test
+        void headerNameStaysTheProfileName() {
+            equip(new NameCosmetics("Mythic", CROWN, List.of(0xFF0000)));
+            nickname("Al");
+            assertEquals("Hi Alex Alex", TabListVariables.tablistChars("Hi {name} #PLAYERNAME", player));
+        }
+    }
+    //?}
 }
