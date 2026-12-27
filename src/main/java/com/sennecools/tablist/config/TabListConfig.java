@@ -43,6 +43,7 @@ public class TabListConfig {
     public static int updateInterval;
     public static int animationInterval;
     public static String displayNameFormat;
+    public static boolean showCosmetics = true;
     public static NameFormattingProvider nameFormattingProvider;
     public static Map<String, List<String>> rankGradients = Map.of();
     public static String sortMode;
@@ -121,6 +122,12 @@ public class TabListConfig {
                     {level}, {xp}, {star}, {title}, {badge} (Better Leveling); empty without the mod.
                     Health includes absorption; 20 health points = 10 hearts. #AFK is empty when active.
                     """.stripTrailing());
+            needsSave |= setDefaultIfMissing(config, "appearance.show_cosmetics", true,
+                    """
+                    true  = {name} also shows the player's equipped title, badge and name gradient (Better Leveling).
+                    false = {name} shows only the name. Your name format itself is never changed.
+                    A {title} or {badge} you placed in the name format stays there and is not shown twice.
+                    """.stripTrailing());
             needsSave |= setDefaultIfMissing(config, "appearance.update_interval", 500,
                     """
                     Refresh delay in MILLISECONDS. 500 = twice per second; 1000 = once per second.
@@ -193,6 +200,7 @@ public class TabListConfig {
             int loadedUpdateInterval = clamp(config.getOrElse("appearance.update_interval", 500), 1, 10000);
             int loadedAnimationInterval = clamp(config.getOrElse("appearance.animation_interval", 4), 1, 200);
             String loadedDisplayNameFormat = config.getOrElse("appearance.display_name_format", "{name} &7#AFK");
+            boolean loadedShowCosmetics = config.getOrElse("appearance.show_cosmetics", true);
             String provider = config.getOrElse("appearance.name_formatting_provider", defaultProvider);
             NameFormattingProvider loadedProvider = NameFormattingProvider.fromString(provider);
             if (provider == null || !provider.trim().equalsIgnoreCase(loadedProvider.name())) {
@@ -226,6 +234,7 @@ public class TabListConfig {
             updateInterval = loadedUpdateInterval;
             animationInterval = loadedAnimationInterval;
             displayNameFormat = loadedDisplayNameFormat;
+            showCosmetics = loadedShowCosmetics;
             nameFormattingProvider = loadedProvider;
             rankGradients = loadedRankGradients;
             sortMode = loadedSortMode;

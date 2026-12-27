@@ -341,4 +341,104 @@ class TabListConfigTest {
         assertSame(previous, TabListConfig.peerSync);
         assertEquals(wrongType, Files.readString(config));
     }
+
+    @Test
+    void cosmeticsAreShownByDefaultAndExplained() throws Exception {
+        Path config = directory.resolve("tablist.toml");
+        TabListConfig.load(config);
+        assertTrue(TabListConfig.showCosmetics);
+
+        try (CommentedFileConfig generated = CommentedFileConfig.builder(config).sync().build()) {
+            generated.load();
+            assertEquals(true, generated.get("appearance.show_cosmetics"));
+            assertTrue(generated.getComment("appearance.show_cosmetics").contains("{name}"));
+        }
+    }
+
+    @Test
+    void legacyCustomNameFormatGetsCosmeticsWithoutBeingRewritten() throws Exception {
+        String format = "&8[ATM10] {rank_prefix}&f{name}&7{playtime}";
+        Path config = directory.resolve("tablist.toml");
+        Files.writeString(config, "[appearance]\nshow_cosmetics = false\n");
+        TabListConfig.load(config);
+        assertFalse(TabListConfig.showCosmetics);
+
+        Files.writeString(config, """
+                [appearance]
+                # Our own name layout
+                display_name_format = "%s"
+                name_formatting_provider = "LP"
+                footer = ["&aOur own footer"]
+                custom_option = "keep me"
+                [sorting]
+                sort_mode = "RANK"
+                """.formatted(format));
+        TabListConfig.load(config);
+
+        assertTrue(TabListConfig.showCosmetics);
+        assertEquals(format, TabListConfig.displayNameFormat);
+        assertEquals(NameFormattingProvider.LP, TabListConfig.nameFormattingProvider);
+        assertEquals("RANK", TabListConfig.sortMode);
+        try (CommentedFileConfig saved = CommentedFileConfig.builder(config).sync().build()) {
+            saved.load();
+            assertEquals(true, saved.get("appearance.show_cosmetics"));
+            assertEquals(format, saved.get("appearance.display_name_format"));
+            assertEquals(" Our own name layout", saved.getComment("appearance.display_name_format"));
+            assertEquals(List.of("&aOur own footer"), saved.get("appearance.footer"));
+            assertEquals("keep me", saved.get("appearance.custom_option"));
+        }
+
+        String migrated = Files.readString(config);
+        TabListConfig.load(config);
+        assertTrue(TabListConfig.showCosmetics);
+        assertEquals(migrated, Files.readString(config), "Reloading a migrated config must not rewrite it");
+    }
+
+    @Test
+    void cosmeticsOptOutSurvivesSaveAndCanBeTurnedBackOn() throws Exception {
+        Path config = directory.resolve("tablist.toml");
+        Files.writeString(config, "[appearance]\nshow_cosmetics = false\n");
+        TabListConfig.load(config);
+        assertFalse(TabListConfig.showCosmetics);
+
+        String saved = Files.readString(config);
+        assertTrue(saved.contains("server_name = "), "Missing defaults must have been saved");
+        assertTrue(saved.contains("show_cosmetics = false"));
+        TabListConfig.load(config);
+        assertFalse(TabListConfig.showCosmetics);
+        assertEquals(saved, Files.readString(config));
+
+        Files.writeString(config, saved.replace("show_cosmetics = false", "show_cosmetics = true"));
+        TabListConfig.load(config);
+        assertTrue(TabListConfig.showCosmetics);
+    }
+
+    @Test
+    void failedReloadKeepsPreviousCosmeticsSettingAndDoesNotRewriteToml() throws Exception {
+        Path config = directory.resolve("tablist.toml");
+        Path peers = directory.resolve("bettertablist.json");
+        Files.writeString(config, "[appearance]\nserver_name = \"Before\"\nshow_cosmetics = false\n");
+        TabListConfig.load(config);
+
+        for (String wrongType : List.of("\"true\"", "1", "[true]")) {
+            String changed = "[appearance]\nserver_name = \"After\"\nshow_cosmetics = " + wrongType + "\n";
+            Files.writeString(config, changed);
+            assertThrows(ClassCastException.class, () -> TabListConfig.load(config), wrongType);
+            assertFalse(TabListConfig.showCosmetics);
+            assertEquals("Before", TabListConfig.serverName);
+            assertEquals(changed, Files.readString(config));
+        }
+
+        String enabled = "[appearance]\nserver_name = \"After\"\nshow_cosmetics = true\n";
+        Files.writeString(config, enabled);
+        Files.writeString(peers, "{\"peerSync\": {\"listenPort\": 70000}}");
+        assertThrows(IllegalArgumentException.class, () -> TabListConfig.load(config));
+        assertFalse(TabListConfig.showCosmetics);
+        assertEquals(enabled, Files.readString(config));
+
+        Files.delete(peers);
+        TabListConfig.load(config);
+        assertTrue(TabListConfig.showCosmetics);
+        assertEquals("After", TabListConfig.serverName);
+    }
 }
