@@ -121,7 +121,10 @@ public class TabListVariables {
         String line = resolvePlayerPlaceholders(template, player)
                 .replace("{title}", TabNameRenderer.TITLE)
                 .replace("{badge}", TabNameRenderer.BADGE);
-        return nameInput(player, resolveServerPlaceholders(line, player, server), isAfk(player));
+        TabNameRenderer.Input whole = nameInput(player, resolveServerPlaceholders(line, player, server), isAfk(player));
+        // A mod that builds the display name from this one needs the whole title, or its colors are not found.
+        return READING_SHOWN_NAME.get() ? whole
+                : TabNameWidth.fit(player, whole, profileName(player), TabNameWidth.budget(listedPlayers(server)));
     }
 
     /** The styled badge, title and name for linked servers, or null when only the plain profile name is left. */
@@ -129,7 +132,20 @@ public class TabListVariables {
         TabNameRenderer.Input input = nameInput(player, TabNameRenderer.NAME, false);
         boolean plain = input.decoration().isEmpty() && input.name().rgb().isEmpty()
                 && input.name().text().equals(profileName(player));
-        return plain ? null : TabNameRenderer.render(input);
+        return plain ? null
+                : TabNameRenderer.render(TabNameWidth.shorten(input, profileName(player), peerNameBudget(player)));
+    }
+
+    /** Linked servers draw the server tag, rank and playtime in the same row. */
+    private static int peerNameBudget(ServerPlayer player) {
+        VirtualRoster.Entry nameless = new VirtualRoster.Entry(player.getUUID(), TabListConfig.peerSync.serverTag(),
+                "", peerPrefix(player), playtimeHours(player), null, null);
+        return TabNameWidth.budget(listedPlayers(server(player)))
+                - TabNameWidth.width(VirtualRosterPackets.displayName(nameless));
+    }
+
+    private static int listedPlayers(MinecraftServer server) {
+        return getPlayerCount(server) + remotePlayerCount();
     }
 
     private static TabNameRenderer.Input nameInput(ServerPlayer player, String line, boolean afk) {

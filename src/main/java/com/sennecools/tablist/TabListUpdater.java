@@ -173,7 +173,8 @@ public class TabListUpdater {
             peerSync = new PeerSync(TabListConfig.peerSync);
         }
 
-        List<PeerSnapshot.Player> localPlayers = players.stream().map(this::toPeerPlayer).toList();
+        int columns = TabNameWidth.columns(players.size() + remoteCount());
+        List<PeerSnapshot.Player> localPlayers = players.stream().map(player -> toPeerPlayer(player, columns)).toList();
         if (!localPlayers.equals(publishedPlayers)) {
             publishedPlayers = localPlayers;
             peerSync.publish(localPlayers);
@@ -202,7 +203,7 @@ public class TabListUpdater {
     }
 
     /** Reuses the previous row, including its rendered name, until something linked servers show has changed. */
-    private PeerSnapshot.Player toPeerPlayer(ServerPlayer player) {
+    private PeerSnapshot.Player toPeerPlayer(ServerPlayer player, int columns) {
         GameProfile profile = player.getGameProfile();
         //? if >=1.21.9 {
         /*String name = profile.name();
@@ -219,9 +220,13 @@ public class TabListUpdater {
                 TabListVariables.peerPrefix(player),
                 TabListVariables.playtimeHours(player),
                 TabListVariables.getPlayerRankTier(player));
-        // The local input knows the title colors; the other two still count when the local format leaves out {name}.
-        PeerNameKey key = new PeerNameKey(displayNameBatcher.input(player.getUUID()),
-                BetterLevelingIntegration.cosmetics(player.getUUID()), FTBEssentialsIntegration.nickname(player));
+        NameCosmetics cosmetics = BetterLevelingIntegration.cosmetics(player.getUUID());
+        String nickname = FTBEssentialsIntegration.nickname(player);
+        // Only a title or nickname is ever shortened, so other rows ignore a change in the number of columns.
+        boolean canShorten = !cosmetics.title().isEmpty() || !nickname.isEmpty();
+        // The local input knows the title colors; the rest still counts when the local format leaves out {name}.
+        PeerNameKey key = new PeerNameKey(displayNameBatcher.input(player.getUUID()), cosmetics, nickname,
+                canShorten ? columns : 1);
 
         PeerRow previous = peerRows.get(player.getUUID());
         if (previous != null && previous.plain().equals(plain) && previous.key().equals(key)) {
@@ -238,7 +243,7 @@ public class TabListUpdater {
     private record NameKey(ServerGamePacketListenerImpl connection, TabNameRenderer.Input input) {
     }
 
-    private record PeerNameKey(Object localName, NameCosmetics cosmetics, String nickname) {
+    private record PeerNameKey(Object localName, NameCosmetics cosmetics, String nickname, int columns) {
     }
 
     private record PeerRow(PeerSnapshot.Player plain, PeerNameKey key, PeerSnapshot.Player styled) {
