@@ -1,6 +1,7 @@
 package com.sennecools.tablist;
 
 import com.google.gson.Gson;
+import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
@@ -13,22 +14,33 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public final class PeerSync implements AutoCloseable {
 
     private static final String PLAYERS_PATH = "/players";
     private static final long REQUEST_TIMEOUT_MILLIS = 2000;
     private static final long BIND_RETRY_MILLIS = 1000;
+    private static final long RECONNECT_MILLIS = 500;
+    private static final long MIN_REQUEST_GAP_MILLIS = 100;
+    private static final int MAX_WAIT_SECONDS = 5;
     private static final int SERVER_THREADS = 4;
+    static final int MAX_HELD_REQUESTS = 16;
+    private static final Pattern WAIT = Pattern.compile("wait=([1-9][0-9]?)");
+    private static final Pattern TAG = Pattern.compile("\"[!#-~]{1,64}\"");
     private static final Gson GSON = new Gson();
 
     // Shared by all instances so a reload releases the old port before the new instance binds it.
@@ -38,7 +50,7 @@ public final class PeerSync implements AutoCloseable {
     private final PeerConfig config;
     private final List<String> peers;
     private final Map<String, PeerSnapshot> online = new ConcurrentHashMap<>();
-    private volatile PeerSnapshot local;
+    private volatile Revision local;
     private volatile boolean closed;
 
     // Only touched on the LIFECYCLE thread.
@@ -46,18 +58,24 @@ public final class PeerSync implements AutoCloseable {
     private ExecutorService serverExecutor;
     private HttpClient client;
     private boolean bindFailureLogged;
+    private final Set<HttpExchange> held = new HashSet<>();
 
     public PeerSync(PeerConfig config) {
         this.config = config;
         this.peers = config.peers().stream().distinct().toList();
-        this.local = new PeerSnapshot(config.serverName(), config.serverTag(), List.of());
+        this.local = new Revision(new PeerSnapshot(config.serverName(), config.serverTag(), List.of()));
         if (config.enabled()) {
             submit(this::start, 0);
         }
     }
 
+    /** Hands changed players to waiting peers on another thread; equal players cost nothing. */
     public void publish(List<PeerSnapshot.Player> players) {
-        local = new PeerSnapshot(config.serverName(), config.serverTag(), players);
+        if (players.equals(local.snapshot.players())) {
+            return;
+        }
+        local = new Revision(new PeerSnapshot(config.serverName(), config.serverTag(), players));
+        submit(this::answerHeld, 0);
     }
 
     /** Reachable peers in configured order. */
@@ -84,7 +102,7 @@ public final class PeerSync implements AutoCloseable {
                 .connectTimeout(Duration.ofMillis(REQUEST_TIMEOUT_MILLIS))
                 .build();
         for (String peer : peers) {
-            poll(peer, buildRequest(peer));
+            poll(peer, null);
         }
     }
 
@@ -96,6 +114,7 @@ public final class PeerSync implements AutoCloseable {
         if (client != null) {
             client.shutdownNow();
         }
+        held.clear();
         online.clear();
     }
 
@@ -118,22 +137,86 @@ public final class PeerSync implements AutoCloseable {
     }
 
     private void handle(HttpExchange exchange) throws IOException {
-        try (exchange) {
-            if (!exchange.getRequestURI().getPath().equals(PLAYERS_PATH)) {
-                exchange.sendResponseHeaders(404, -1);
-            } else if (!isAuthorized(exchange.getRequestHeaders().getFirst("Authorization"))) {
-                exchange.getResponseHeaders().set("WWW-Authenticate", "Bearer");
-                exchange.sendResponseHeaders(401, -1);
-            } else if (!exchange.getRequestMethod().equals("GET")) {
-                exchange.getResponseHeaders().set("Allow", "GET");
-                exchange.sendResponseHeaders(405, -1);
+        if (!exchange.getRequestURI().getPath().equals(PLAYERS_PATH)) {
+            refuse(exchange, 404);
+        } else if (!isAuthorized(exchange.getRequestHeaders().getFirst("Authorization"))) {
+            exchange.getResponseHeaders().set("WWW-Authenticate", "Bearer");
+            refuse(exchange, 401);
+        } else if (!exchange.getRequestMethod().equals("GET")) {
+            exchange.getResponseHeaders().set("Allow", "GET");
+            refuse(exchange, 405);
+        } else {
+            Matcher wait = WAIT.matcher(Objects.requireNonNullElse(exchange.getRequestHeaders().getFirst("Prefer"), ""));
+            if (!wait.matches()) {
+                answer(exchange);
+                return;
+            }
+            int seconds = Math.min(Integer.parseInt(wait.group(1)), MAX_WAIT_SECONDS);
+            exchange.getResponseHeaders().set("Preference-Applied", "wait=" + seconds);
+            if (knows(exchange, local)) {
+                submit(() -> hold(exchange, seconds), 0);
             } else {
-                byte[] body = GSON.toJson(local).getBytes(StandardCharsets.UTF_8);
-                exchange.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
-                exchange.sendResponseHeaders(200, body.length);
-                exchange.getResponseBody().write(body);
+                answer(exchange);
             }
         }
+    }
+
+    private static void refuse(HttpExchange exchange, int status) throws IOException {
+        try (exchange) {
+            exchange.sendResponseHeaders(status, -1);
+        }
+    }
+
+    private void answer(HttpExchange exchange) throws IOException {
+        try (exchange) {
+            Revision current = local;
+            Headers headers = exchange.getResponseHeaders();
+            headers.set("ETag", current.tag);
+            if (knows(exchange, current)) {
+                exchange.sendResponseHeaders(304, -1);
+                return;
+            }
+            byte[] body = current.body();
+            headers.set("Content-Type", "application/json; charset=utf-8");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+        }
+    }
+
+    private static boolean knows(HttpExchange exchange, Revision revision) {
+        return revision.tag.equals(exchange.getRequestHeaders().getFirst("If-None-Match"));
+    }
+
+    // Holding and answerHeld share the LIFECYCLE thread, so a change published in between is never missed.
+    private void hold(HttpExchange exchange, int seconds) {
+        if (!knows(exchange, local)) {
+            answerLater(exchange);
+        } else if (held.size() >= MAX_HELD_REQUESTS) {
+            exchange.getResponseHeaders().remove("Preference-Applied");
+            answerLater(exchange);
+        } else {
+            held.add(exchange);
+            submit(() -> {
+                if (held.remove(exchange)) {
+                    answerLater(exchange);
+                }
+            }, TimeUnit.SECONDS.toMillis(seconds));
+        }
+    }
+
+    private void answerHeld() {
+        held.forEach(this::answerLater);
+        held.clear();
+    }
+
+    private void answerLater(HttpExchange exchange) {
+        serverExecutor.execute(() -> {
+            try {
+                answer(exchange);
+            } catch (IOException e) {
+                Constants.LOGGER.debug("Tab list peer left before its answer: {}", e.toString());
+            }
+        });
     }
 
     private boolean isAuthorized(String header) {
@@ -145,35 +228,60 @@ public final class PeerSync implements AutoCloseable {
         return "Bearer " + config.syncToken();
     }
 
-    private HttpRequest buildRequest(String peer) {
-        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(peer)).GET();
+    private int waitSeconds() {
+        return Math.min(config.pollIntervalSeconds(), MAX_WAIT_SECONDS);
+    }
+
+    private HttpRequest buildRequest(String peer, String knownTag) {
+        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(peer)).GET()
+                .header("Prefer", "wait=" + waitSeconds());
+        if (knownTag != null) {
+            request.header("If-None-Match", knownTag);
+        }
         if (!config.syncToken().isEmpty()) {
             request.header("Authorization", bearer());
         }
         return request.build();
     }
 
-    private void poll(String peer, HttpRequest request) {
+    private void poll(String peer, String knownTag) {
+        long started = System.nanoTime();
         CompletableFuture<HttpResponse<String>> exchange =
-                client.sendAsync(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                client.sendAsync(buildRequest(peer, knownTag), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        long waitMillis = knownTag == null ? 0 : TimeUnit.SECONDS.toMillis(waitSeconds());
         // HttpRequest.timeout stops at the headers; this deadline also covers a stalled body.
-        exchange.copy().orTimeout(REQUEST_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
-                .thenApply(PeerSync::parse)
-                .whenComplete((snapshot, error) -> {
+        exchange.copy().orTimeout(waitMillis + REQUEST_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS)
+                .thenApply(response -> parse(response, knownTag))
+                .whenComplete((reply, error) -> {
                     exchange.cancel(true);
-                    update(peer, snapshot, error);
-                    submit(() -> poll(peer, request), TimeUnit.SECONDS.toMillis(Math.max(1, config.pollIntervalSeconds())));
+                    // A reload drops the held connection, so ask once more before hiding the players.
+                    if (knownTag != null && error != null && error.getCause() instanceof IOException) {
+                        submit(() -> poll(peer, null), RECONNECT_MILLIS);
+                        return;
+                    }
+                    update(peer, reply, error);
+                    String tag = reply == null ? null : reply.tag();
+                    long delay = reply != null && reply.holds()
+                            ? Math.max(0, MIN_REQUEST_GAP_MILLIS - TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started))
+                            : TimeUnit.SECONDS.toMillis(config.pollIntervalSeconds());
+                    submit(() -> poll(peer, tag), delay);
                 });
     }
 
-    private static PeerSnapshot parse(HttpResponse<String> response) {
+    private static Reply parse(HttpResponse<String> response, String knownTag) {
+        String tag = response.headers().firstValue("ETag").filter(value -> TAG.matcher(value).matches()).orElse(null);
+        boolean holds = tag != null && response.headers().firstValue("Preference-Applied").isPresent();
+        if (response.statusCode() == 304 && knownTag != null) {
+            return new Reply(null, knownTag, holds);
+        }
         if (response.statusCode() != 200) {
             throw new IllegalStateException("HTTP " + response.statusCode());
         }
-        return Objects.requireNonNull(GSON.fromJson(response.body(), PeerSnapshot.class), "empty response");
+        PeerSnapshot snapshot = GSON.fromJson(response.body(), PeerSnapshot.class);
+        return new Reply(Objects.requireNonNull(snapshot, "empty response"), tag, holds);
     }
 
-    private void update(String peer, PeerSnapshot snapshot, Throwable error) {
+    private void update(String peer, Reply reply, Throwable error) {
         if (closed) {
             return;
         }
@@ -182,7 +290,8 @@ public final class PeerSync implements AutoCloseable {
                 Constants.LOGGER.info("Tab list peer '{}' went offline", peer);
             }
             Constants.LOGGER.debug("Tab list peer '{}' poll failed: {}", peer, error.toString());
-        } else if (online.put(peer, snapshot) == null) {
+        } else if (reply.snapshot() != null && !reply.snapshot().equals(online.get(peer))
+                && online.put(peer, reply.snapshot()) == null) {
             Constants.LOGGER.info("Tab list peer '{}' is online", peer);
         }
     }
@@ -204,5 +313,27 @@ public final class PeerSync implements AutoCloseable {
         Thread thread = new Thread(task, name);
         thread.setDaemon(true);
         return thread;
+    }
+
+    /** A null snapshot means nothing changed; holds is false for peers that need interval polling. */
+    private record Reply(PeerSnapshot snapshot, String tag, boolean holds) {
+    }
+
+    private static final class Revision {
+
+        private final PeerSnapshot snapshot;
+        private final String tag = "\"" + UUID.randomUUID() + "\"";
+        private byte[] body;
+
+        private Revision(PeerSnapshot snapshot) {
+            this.snapshot = snapshot;
+        }
+
+        private synchronized byte[] body() {
+            if (body == null) {
+                body = GSON.toJson(snapshot).getBytes(StandardCharsets.UTF_8);
+            }
+            return body;
+        }
     }
 }

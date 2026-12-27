@@ -2,6 +2,8 @@ package com.sennecools.tablist;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -18,11 +20,18 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 
@@ -232,13 +241,303 @@ class PeerSyncTest {
         assertEquals(200, get(port, "/players", null).statusCode());
     }
 
+    @Test
+    void changesReachThePeerLongBeforeTheNextPoll() throws Exception {
+        int port = freePort();
+        PeerSync remote = serve("Creative", port, "secret");
+        remote.publish(List.of(ALEX));
+        PeerSync poller = pollEvery(60, "secret", port);
+        await(() -> poller.snapshots().size() == 1);
+
+        for (int level = 1; level <= 8; level++) {
+            List<PeerSnapshot.Player> players = List.of(new PeerSnapshot.Player(ALEX.uuid(), "Alex", level), SAM);
+            long published = System.nanoTime();
+            remote.publish(players);
+            await(() -> poller.snapshots().get(0).players().equals(players));
+            assertTrue(millisSince(published) < 500, "change took " + millisSince(published) + " ms");
+        }
+    }
+
+    @Test
+    void idlePeersSendNoBodiesAndKeepTheSameSnapshot() throws Exception {
+        int port = freePort();
+        PeerSync remote = serve("Creative", port, "secret");
+        remote.publish(List.of(ALEX, SAM));
+        awaitListening(port);
+        List<Exchanged> traffic = new CopyOnWriteArrayList<>();
+        PeerSync poller = poll("secret", relay(port, traffic));
+        await(() -> traffic.stream().anyMatch(exchanged -> exchanged.status() == 304));
+        PeerSnapshot snapshot = poller.snapshots().get(0);
+        traffic.clear();
+
+        for (int i = 0; i < 50; i++) {
+            remote.publish(new ArrayList<>(List.of(ALEX, SAM)));
+            Thread.sleep(50);
+        }
+
+        assertTrue(traffic.size() <= 4, traffic.size() + " requests while idle");
+        assertFalse(traffic.isEmpty());
+        assertTrue(traffic.stream().allMatch(new Exchanged(304, 0)::equals), traffic.toString());
+        assertSame(snapshot, poller.snapshots().get(0));
+    }
+
+    @Test
+    void holdsAConditionalRequestUntilThePlayersChange() throws Exception {
+        int port = freePort();
+        PeerSync sync = serve("Survival", port, "");
+        sync.publish(List.of(ALEX));
+        awaitListening(port);
+        String tag = tagOf(get(port, "/players", null));
+
+        CompletableFuture<HttpResponse<String>> held = getHeld(port, tag, 5, null);
+        Thread.sleep(300);
+        assertFalse(held.isDone());
+        sync.publish(List.of(SAM));
+
+        HttpResponse<String> changed = held.get(500, TimeUnit.MILLISECONDS);
+        assertEquals(200, changed.statusCode());
+        assertTrue(changed.body().contains("\"Sam\""));
+        assertNotEquals(tag, tagOf(changed));
+    }
+
+    @Test
+    void answersNotModifiedAfterTheRequestedWait() throws Exception {
+        int port = freePort();
+        serve("Survival", port, "").publish(List.of(ALEX));
+        awaitListening(port);
+        String tag = tagOf(get(port, "/players", null));
+
+        long sent = System.nanoTime();
+        HttpResponse<String> unchanged = getHeld(port, tag, 1, null).get(3, TimeUnit.SECONDS);
+
+        assertTrue(millisSince(sent) >= 900, "held for only " + millisSince(sent) + " ms");
+        assertEquals(304, unchanged.statusCode());
+        assertEquals("", unchanged.body());
+        assertEquals(tag, tagOf(unchanged));
+    }
+
+    @Test
+    void answersAtOnceWithoutAUsableWaitOrWithAnOutdatedTag() throws Exception {
+        int port = freePort();
+        serve("Survival", port, "").publish(List.of(ALEX));
+        awaitListening(port);
+        String tag = tagOf(get(port, "/players", null));
+
+        for (String prefer : new String[]{null, "wait=0", "wait=-1", "wait=99999999999", "respond-async"}) {
+            HttpRequest.Builder request = HttpRequest.newBuilder(uri(port, "/players")).header("If-None-Match", tag);
+            if (prefer != null) {
+                request.header("Prefer", prefer);
+            }
+            HttpResponse<String> response = http.sendAsync(request.build(), HttpResponse.BodyHandlers.ofString())
+                    .get(500, TimeUnit.MILLISECONDS);
+            assertEquals(304, response.statusCode());
+            assertTrue(response.headers().firstValue("Preference-Applied").isEmpty());
+        }
+        assertEquals(200, getHeld(port, "\"outdated\"", 5, null).get(500, TimeUnit.MILLISECONDS).statusCode());
+    }
+
+    @Test
+    void heldRequestsStillNeedTheToken() throws Exception {
+        int port = freePort();
+        serve("Survival", port, "secret");
+        awaitListening(port);
+        String tag = tagOf(get(port, "/players", "Bearer secret"));
+
+        for (String authorization : new String[]{null, "Bearer wrong"}) {
+            HttpResponse<String> denied = getHeld(port, tag, 5, authorization).get(500, TimeUnit.MILLISECONDS);
+            assertEquals(401, denied.statusCode());
+            assertTrue(denied.headers().firstValue("ETag").isEmpty());
+        }
+    }
+
+    @Test
+    void limitsHeldRequestsWithoutBlockingOtherPeers() throws Exception {
+        int port = freePort();
+        PeerSync sync = serve("Survival", port, "");
+        awaitListening(port);
+        String tag = tagOf(get(port, "/players", null));
+
+        List<CompletableFuture<HttpResponse<String>>> requests = new ArrayList<>();
+        for (int i = 0; i < PeerSync.MAX_HELD_REQUESTS + 4; i++) {
+            requests.add(getHeld(port, tag, 5, null));
+        }
+        await(() -> requests.stream().filter(CompletableFuture::isDone).count() == 4);
+        for (CompletableFuture<HttpResponse<String>> refused : requests.stream().filter(CompletableFuture::isDone).toList()) {
+            assertEquals(304, refused.get().statusCode());
+            assertTrue(refused.get().headers().firstValue("Preference-Applied").isEmpty());
+        }
+        long sent = System.nanoTime();
+        assertEquals(200, get(port, "/players", null).statusCode());
+        assertTrue(millisSince(sent) < 500);
+
+        requests.removeIf(CompletableFuture::isDone);
+        assertEquals(PeerSync.MAX_HELD_REQUESTS, requests.size());
+        sync.publish(List.of(ALEX));
+        for (CompletableFuture<HttpResponse<String>> held : requests) {
+            assertEquals(200, held.get(1, TimeUnit.SECONDS).statusCode());
+        }
+    }
+
+    @Test
+    void peersThatCannotHoldRequestsArePolledAtTheConfiguredInterval() throws Exception {
+        AtomicInteger olderRequests = new AtomicInteger();
+        AtomicInteger taggingRequests = new AtomicInteger();
+        int older = fakePeer(exchange -> {
+            olderRequests.incrementAndGet();
+            reply(exchange, 200, "{\"serverName\":\"Older\",\"serverTag\":\"O\",\"players\":[]}");
+        });
+        int tagging = fakePeer(exchange -> {
+            boolean known = exchange.getRequestHeaders().containsKey("If-None-Match");
+            taggingRequests.incrementAndGet();
+            exchange.getResponseHeaders().set("ETag", "\"1\"");
+            reply(exchange, known ? 304 : 200, "{\"serverName\":\"Tagging\",\"serverTag\":\"T\",\"players\":[]}");
+        });
+
+        PeerSync poller = poll("", older, tagging);
+        await(() -> poller.snapshots().size() == 2);
+        List<PeerSnapshot> snapshots = poller.snapshots();
+        Thread.sleep(2500);
+
+        assertTrue(olderRequests.get() >= 2 && olderRequests.get() <= 4, olderRequests + " requests");
+        assertTrue(taggingRequests.get() >= 2 && taggingRequests.get() <= 4, taggingRequests + " requests");
+        assertSame(snapshots.get(0), poller.snapshots().get(0));
+        assertSame(snapshots.get(1), poller.snapshots().get(1));
+    }
+
+    @Test
+    void endlesslyChangingPeerIsNotPolledInABusyLoop() throws Exception {
+        AtomicInteger requests = new AtomicInteger();
+        int port = fakePeer(exchange -> {
+            exchange.getResponseHeaders().set("ETag", "\"" + requests.incrementAndGet() + "\"");
+            exchange.getResponseHeaders().set("Preference-Applied", "wait=1");
+            reply(exchange, 200, "{\"serverName\":\"Busy\",\"serverTag\":\"B\",\"players\":[]}");
+        });
+        PeerSync poller = poll("", port);
+        await(() -> poller.snapshots().size() == 1);
+
+        int before = requests.get();
+        Thread.sleep(1000);
+
+        assertTrue(requests.get() - before <= 11, (requests.get() - before) + " requests in a second");
+    }
+
+    @Test
+    void unusableTagFallsBackToPolling() throws Exception {
+        AtomicInteger requests = new AtomicInteger();
+        int port = fakePeer(exchange -> {
+            requests.incrementAndGet();
+            exchange.getResponseHeaders().set("ETag", "\"" + "x".repeat(500) + "\"");
+            exchange.getResponseHeaders().set("Preference-Applied", "wait=1");
+            reply(exchange, exchange.getRequestHeaders().containsKey("If-None-Match") ? 400 : 200,
+                    "{\"serverName\":\"Odd\",\"serverTag\":\"O\",\"players\":[]}");
+        });
+        PeerSync poller = poll("", port);
+
+        await(() -> requests.get() >= 3);
+
+        assertEquals(1, poller.snapshots().size());
+    }
+
+    @Test
+    void reloadingPeerKeepsItsPlayersVisible() throws Exception {
+        int port = freePort();
+        PeerSync remote = serve("Creative", port, "");
+        remote.publish(List.of(ALEX));
+        PeerSync poller = pollEvery(60, "", port);
+        await(() -> poller.snapshots().size() == 1);
+        Thread.sleep(300);
+
+        remote.close();
+        await(() -> !isListening(port));
+        for (int i = 0; i < 10; i++) {
+            assertEquals(1, poller.snapshots().size());
+            Thread.sleep(20);
+        }
+        PeerSync reloaded = serve("Creative", port, "");
+        reloaded.publish(List.of(ALEX, SAM));
+
+        await(() -> {
+            assertEquals(1, poller.snapshots().size());
+            return poller.snapshots().get(0).players().equals(List.of(ALEX, SAM));
+        });
+        long published = System.nanoTime();
+        reloaded.publish(List.of(SAM));
+        await(() -> poller.snapshots().get(0).players().equals(List.of(SAM)));
+        assertTrue(millisSince(published) < 500);
+    }
+
+    @Test
+    void stoppedPeerClearsLongBeforeTheNextPoll() throws Exception {
+        int port = freePort();
+        PeerSync remote = serve("Creative", port, "");
+        PeerSync poller = pollEvery(60, "", port);
+        await(() -> poller.snapshots().size() == 1);
+        Thread.sleep(300);
+
+        long stopped = System.nanoTime();
+        remote.close();
+        await(() -> poller.snapshots().isEmpty());
+
+        assertTrue(millisSince(stopped) < 2000);
+    }
+
+    @Test
+    void peerThatNeverAnswersAHeldRequestClears() throws Exception {
+        AtomicBoolean conditional = new AtomicBoolean();
+        CountDownLatch stopped = new CountDownLatch(1);
+        int port = fakePeer(exchange -> {
+            if (exchange.getRequestHeaders().containsKey("If-None-Match")) {
+                conditional.set(true);
+                awaitQuietly(stopped);
+                return;
+            }
+            if (conditional.get()) {
+                reply(exchange, 503, "");
+                return;
+            }
+            exchange.getResponseHeaders().set("ETag", "\"1\"");
+            exchange.getResponseHeaders().set("Preference-Applied", "wait=1");
+            reply(exchange, 200, "{\"serverName\":\"Hung\",\"serverTag\":\"H\",\"players\":[]}");
+        });
+        resources.push(stopped::countDown);
+        PeerSync poller = poll("", port);
+        await(conditional::get);
+        assertEquals(1, poller.snapshots().size());
+
+        long asked = System.nanoTime();
+        await(() -> poller.snapshots().isEmpty());
+
+        assertTrue(millisSince(asked) < 4000, "stale for " + millisSince(asked) + " ms");
+    }
+
+    @Test
+    void closingReleasesHeldRequestsAndThePort() throws Exception {
+        int port = freePort();
+        PeerSync sync = serve("Survival", port, "");
+        awaitListening(port);
+        CompletableFuture<HttpResponse<String>> held = getHeld(port, tagOf(get(port, "/players", null)), 5, null);
+        Thread.sleep(200);
+        assertFalse(held.isDone());
+
+        sync.close();
+        sync.publish(List.of(ALEX));
+
+        ExecutionException failure = assertThrows(ExecutionException.class, () -> held.get(1, TimeUnit.SECONDS));
+        assertInstanceOf(IOException.class, failure.getCause());
+        await(() -> !isListening(port));
+    }
+
     private PeerSync serve(String name, int port, String token) {
         return track(new PeerSync(new PeerConfig(name, "TAG", port, List.of(), token, 1)));
     }
 
     private PeerSync poll(String token, int... peerPorts) throws IOException {
+        return pollEvery(1, token, peerPorts);
+    }
+
+    private PeerSync pollEvery(int seconds, String token, int... peerPorts) throws IOException {
         List<String> peers = IntStream.of(peerPorts).mapToObj(port -> uri(port, "/players").toString()).toList();
-        return track(new PeerSync(new PeerConfig("Local", "TAG", freePort(), peers, token, 1)));
+        return track(new PeerSync(new PeerConfig("Local", "TAG", freePort(), peers, token, seconds)));
     }
 
     private <T extends AutoCloseable> T track(T resource) {
@@ -249,30 +548,81 @@ class PeerSyncTest {
     /** Serves the current value; a null value sends headers and then stalls the body. */
     private int fakePeer(AtomicReference<String> response) throws IOException {
         CountDownLatch stopped = new CountDownLatch(1);
+        int port = fakePeer(exchange -> {
+            String body = response.get();
+            if (body == null) {
+                exchange.sendResponseHeaders(200, 100);
+                exchange.getResponseBody().flush();
+                awaitQuietly(stopped);
+                return;
+            }
+            reply(exchange, 200, body);
+        });
+        resources.push(stopped::countDown);
+        return port;
+    }
+
+    private int fakePeer(HttpHandler handler) throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.setExecutor(task -> Thread.ofVirtual().start(task));
         server.createContext("/players", exchange -> {
             try (exchange) {
-                String body = response.get();
-                if (body == null) {
-                    exchange.sendResponseHeaders(200, 100);
-                    exchange.getResponseBody().flush();
-                    stopped.await();
-                    return;
-                }
-                byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-                exchange.sendResponseHeaders(200, bytes.length);
-                exchange.getResponseBody().write(bytes);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
+                handler.handle(exchange);
             }
         });
         server.start();
-        resources.push(() -> {
-            stopped.countDown();
-            server.stop(0);
-        });
+        resources.push(() -> server.stop(0));
         return server.getAddress().getPort();
+    }
+
+    /** Forwards to the real peer and records what went over the wire. */
+    private int relay(int target, List<Exchanged> traffic) throws IOException {
+        return fakePeer(exchange -> {
+            HttpRequest.Builder request = HttpRequest.newBuilder(uri(target, "/players"));
+            for (String name : List.of("Authorization", "If-None-Match", "Prefer")) {
+                exchange.getRequestHeaders().getOrDefault(name, List.of()).forEach(value -> request.header(name, value));
+            }
+            HttpResponse<String> response = http.sendAsync(request.build(), HttpResponse.BodyHandlers.ofString()).join();
+            for (String name : List.of("ETag", "Preference-Applied")) {
+                response.headers().firstValue(name).ifPresent(value -> exchange.getResponseHeaders().set(name, value));
+            }
+            traffic.add(new Exchanged(response.statusCode(), response.body().length()));
+            reply(exchange, response.statusCode(), response.body());
+        });
+    }
+
+    private static void reply(HttpExchange exchange, int status, String body) throws IOException {
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        boolean empty = status == 304 || bytes.length == 0;
+        exchange.sendResponseHeaders(status, empty ? -1 : bytes.length);
+        if (!empty) {
+            exchange.getResponseBody().write(bytes);
+        }
+    }
+
+    private static void awaitQuietly(CountDownLatch latch) {
+        try {
+            latch.await();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private CompletableFuture<HttpResponse<String>> getHeld(int port, String tag, int waitSeconds, String authorization) {
+        HttpRequest.Builder request = HttpRequest.newBuilder(uri(port, "/players"))
+                .header("If-None-Match", tag).header("Prefer", "wait=" + waitSeconds);
+        if (authorization != null) {
+            request.header("Authorization", authorization);
+        }
+        return http.sendAsync(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static String tagOf(HttpResponse<String> response) {
+        return response.headers().firstValue("ETag").orElseThrow();
+    }
+
+    private static long millisSince(long nanos) {
+        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - nanos);
     }
 
     private HttpResponse<String> get(int port, String path, String authorization) throws Exception {
@@ -319,5 +669,8 @@ class PeerSyncTest {
         try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
             return socket.getLocalPort();
         }
+    }
+
+    private record Exchanged(int status, int bodyLength) {
     }
 }
