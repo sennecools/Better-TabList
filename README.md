@@ -25,7 +25,7 @@ Install it on the server only. Players join with a normal client and need nothin
 <img src="docs/images/hero.png" width="820" alt="Better TabList in game with a gradient header, player status names and a server status footer">
 
 > [!NOTE]
-> This page describes version 1.11.0 on `main`. The version badge shows the latest published release. If that is older, some
+> This page describes version 1.11.1 on `main`. The version badge shows the latest published release. If that is older, some
 > features below are not in it yet: check the [changelog](CHANGELOG.md) or [build from source](#building).
 
 <!-- /github-only -->

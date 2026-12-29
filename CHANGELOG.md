@@ -1,3 +1,9 @@
+## What's New in 1.11.1
+
+- The tab list uses less server time. Text that did not change is no longer colored again on every refresh, and only the metrics your header, footer or names show are formatted. The text looks the same as in 1.11.0.
+- The built-in CPU value is only read when a text shows `#CPU` or `#CCPU`. If only some animation frames show it, it covers the time since it was last shown.
+- No config changes. To go back to 1.11.0, put the old JAR back.
+
 ## What's New in 1.11.0
 
 - `{name}` in `display_name_format` now also shows the player's equipped Better Leveling badge and title, and colors the name with the equipped name gradient. Existing custom formats get this without a change and are never rewritten. If your format contains `{title}` or `{badge}`, only the ones you placed are shown.
