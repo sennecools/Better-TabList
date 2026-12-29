@@ -61,6 +61,28 @@ class TabListVariablesTest {
     }
 
     @Test
+    void repeatedTextConvertsTheSameAndChangedTextConvertsAgain() {
+        String template = "<gradient:#ff0000:#0000ff>&lAB</gradient>&r &8| &f%s &7TPS";
+        String start = RED + S + "lA" + BLUE + S + "lB" + S + "r " + S + "8| " + S + "f";
+        for (int round = 0; round < 3; round++) {
+            for (int value = 0; value < 2_000; value++) {
+                assertEquals(start + value + " " + S + "7TPS",
+                        TabListVariables.convertColorCodes(template.formatted(value)));
+            }
+        }
+        assertEquals(GREEN + "A", TabListVariables.convertColorCodes("<gradient:#00ff00:#0000ff>A</gradient>"));
+        assertEquals(BLUE + "A", TabListVariables.convertColorCodes("<gradient:#0000ff:#00ff00>A</gradient>"));
+    }
+
+    @Test
+    void repeatedPrefixesTrimTheSame() {
+        for (int round = 0; round < 3; round++) {
+            assertEquals(S + "c[Admin]", TabListVariables.trimPrefix(" " + S + "c[Admin] " + S + "r"));
+            assertEquals(S + "a[Admin]", TabListVariables.trimPrefix(" " + S + "a[Admin] " + S + "r"));
+        }
+    }
+
+    @Test
     void leavesUnknownCodesAndLoneAmpersandsAlone() {
         assertEquals("&z", TabListVariables.convertColorCodes("&z"));
         assertEquals("Tom & Jerry", TabListVariables.convertColorCodes("Tom & Jerry"));

@@ -39,6 +39,42 @@ class ServerMetricsResolverTest {
     }
 
     @Test
+    void readsTheProcessLoadOncePerUpdateAndOnlyWhenShown() {
+        Object server = new Object();
+        AtomicInteger reads = new AtomicInteger();
+        Supplier<ServerMetrics> unread = () -> ServerMetricsResolver.sample(server,
+                () -> ServerMetricsResolver.vanillaMetrics(50.0, ServerMetricsResolver.UNREAD_CPU));
+        Supplier<ServerMetrics> shown = () -> ServerMetricsResolver.withCpu(unread.get(),
+                () -> reads.incrementAndGet() * 40.0);
+
+        assertEquals("20.0 50.0", ServerMetricsResolver.replacePlaceholders("#TPS #MSPT", unread));
+        assertEquals(0, reads.get());
+        assertEquals("20.0 40.0 &a40.0", ServerMetricsResolver.replacePlaceholders("#TPS #CPU #CCPU", shown));
+        assertEquals("40.0", ServerMetricsResolver.replacePlaceholders("#CPU", shown));
+        assertEquals(1, reads.get());
+        ServerMetricsResolver.reset();
+        assertEquals("&e80.0", ServerMetricsResolver.replacePlaceholders("#CCPU", shown));
+        assertEquals(2, reads.get());
+    }
+
+    @Test
+    void unavailableProcessLoadAndSparkLoadAreNotReadAgain() {
+        ServerMetrics unavailable = ServerMetricsResolver.vanillaMetrics(50.0, Double.NaN);
+        assertSame(unavailable, ServerMetricsResolver.withCpu(unavailable, () -> {
+            throw new AssertionError("A sampled load must not be read again");
+        }));
+        assertEquals("N/A N/A", ServerMetricsResolver.replacePlaceholders("#CPU #CCPU", () -> unavailable));
+    }
+
+    @Test
+    void longerNamesWinOverTheirShorterAliases() {
+        ServerMetrics metrics = new ServerMetrics(20.0, 19.0, 16.0, 10.0, 45.0, 90.0);
+        assertEquals("19.0 16.0 &a19.0 &e16.0 20.0 &a20.0 45.0 &e45.0 10.0 &a10.0 90.0 &c90.0",
+                ServerMetricsResolver.replacePlaceholders("#TPS_1M #TPS_5M #CTPS_1M #CTPS_5M #TPS #CTPS "
+                        + "#MSPT_P95 #CMSPT_P95 #MSPT #CMSPT #CPU #CCPU", () -> metrics));
+    }
+
+    @Test
     void leavesTemplatesWithoutMetricsUntouched() {
         assertEquals("{name} #AFK", ServerMetricsResolver.replacePlaceholders("{name} #AFK", () -> {
             throw new AssertionError("Templates without metrics must not poll the provider");

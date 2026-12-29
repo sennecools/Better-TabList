@@ -18,11 +18,14 @@ import java.lang.management.ManagementFactory;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -35,6 +38,8 @@ public class TabListVariables {
     private static final Pattern HEX_CODE_IN_TEXT_PATTERN = Pattern.compile("&#[0-9a-fA-F]{6}|&x(&[0-9a-fA-F]){6}|</?#[0-9a-fA-F]{6}>");
     private static final Pattern LEADING_BLANK_PATTERN = Pattern.compile("\\G((?:\u00A7.)*)\\s+");
     private static final Pattern TRAILING_BLANK_PATTERN = Pattern.compile("(?:\u00A7.|\\s)+$");
+    private static final TextCache CONVERTED_COLORS = new TextCache(TabListVariables::translateColorCodes);
+    private static final TextCache TRIMMED_PREFIXES = new TextCache(TabListVariables::trimBlankEdges);
     private static final ThreadLocal<Boolean> READING_SHOWN_NAME = ThreadLocal.withInitial(() -> false);
     private static final int TICKS_PER_HOUR = 72_000;
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
@@ -300,6 +305,10 @@ public class TabListVariables {
 
     /** Trims visible whitespace even when color codes surround it, such as "[Admin] \u00A7r". */
     static String trimPrefix(String prefix) {
+        return TRIMMED_PREFIXES.convert(prefix);
+    }
+
+    private static String trimBlankEdges(String prefix) {
         String trimmed = TRAILING_BLANK_PATTERN.matcher(prefix).replaceFirst("");
         return LEADING_BLANK_PATTERN.matcher(trimmed).replaceAll("$1");
     }
@@ -362,6 +371,33 @@ public class TabListVariables {
         return tier == RankOrder.DEFAULT ? luckPermsTier.getAsInt() : tier;
     }
 
+    /** Remembers the most recently used results of a conversion that depends on nothing but its text. */
+    private static final class TextCache extends LinkedHashMap<String, String> {
+
+        private static final int MAX_ENTRIES = 512;
+
+        private final transient UnaryOperator<String> conversion;
+
+        private TextCache(UnaryOperator<String> conversion) {
+            super(16, 0.75f, true);
+            this.conversion = conversion;
+        }
+
+        private synchronized String convert(String text) {
+            String converted = get(text);
+            if (converted == null) {
+                converted = conversion.apply(text);
+                put(text, converted);
+            }
+            return converted;
+        }
+
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, String> eldest) {
+            return size() > MAX_ENTRIES;
+        }
+    }
+
     private static final class OptionalPlaceholders {
         static final PlayerPlaceholders INSTANCE =
                 PlayerPlaceholders.load(Services.PLATFORM::isModLoaded, TabListVariables.class.getClassLoader());
@@ -416,6 +452,10 @@ public class TabListVariables {
     }
 
     static String convertColorCodes(String text) {
+        return CONVERTED_COLORS.convert(text);
+    }
+
+    private static String translateColorCodes(String text) {
         text = processGradients(text);
 
         Matcher hexMatcher = HEX_COLOR_PATTERN.matcher(text);

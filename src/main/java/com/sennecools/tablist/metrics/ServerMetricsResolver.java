@@ -7,10 +7,14 @@ import net.minecraft.server.MinecraftServer;
 import java.lang.management.ManagementFactory;
 import java.lang.ref.WeakReference;
 import java.util.Locale;
+import java.util.function.DoubleSupplier;
 import java.util.function.Supplier;
 
 /** Performance placeholders inspired by MihailDenisov's LPintegration branch. */
 public final class ServerMetricsResolver {
+
+    /** Reading the process load opens cgroup files, so the vanilla sample leaves it out until a text shows it. */
+    static final double UNREAD_CPU = -1.0;
 
     private static WeakReference<Object> cachedServer = new WeakReference<>(null);
     private static ServerMetrics cachedMetrics;
@@ -24,7 +28,7 @@ public final class ServerMetricsResolver {
     }
 
     public static String replacePlaceholders(String text, MinecraftServer server) {
-        return replacePlaceholders(text, () -> resolve(server));
+        return replacePlaceholders(text, () -> resolve(server, text.contains("#CPU") || text.contains("#CCPU")));
     }
 
     static String replacePlaceholders(String text, Supplier<ServerMetrics> supplier) {
@@ -34,30 +38,39 @@ public final class ServerMetricsResolver {
 
         ServerMetrics metrics = supplier.get();
         // Longer names must be replaced before their shorter aliases.
-        return text
-                .replace("#CTPS_1M", coloredTps(metrics.tps1m()))
-                .replace("#CTPS_5M", coloredTps(metrics.tps5m()))
-                .replace("#CMSPT_P95", coloredMspt(metrics.mspt95p()))
-                .replace("#TPS_1M", format(metrics.tps1m()))
-                .replace("#TPS_5M", format(metrics.tps5m()))
-                .replace("#MSPT_P95", format(metrics.mspt95p()))
-                .replace("#CTPS", coloredTps(metrics.tps()))
-                .replace("#CMSPT", coloredMspt(metrics.mspt()))
-                .replace("#CCPU", colored(metrics.cpu(), metrics.cpu() <= 60.0 ? "&a" : metrics.cpu() <= 85.0 ? "&e" : "&c"))
-                .replace("#TPS", format(metrics.tps()))
-                .replace("#MSPT", format(metrics.mspt()))
-                .replace("#CPU", format(metrics.cpu()));
+        text = replace(text, "#CTPS_1M", () -> coloredTps(metrics.tps1m()));
+        text = replace(text, "#CTPS_5M", () -> coloredTps(metrics.tps5m()));
+        text = replace(text, "#CMSPT_P95", () -> coloredMspt(metrics.mspt95p()));
+        text = replace(text, "#TPS_1M", () -> format(metrics.tps1m()));
+        text = replace(text, "#TPS_5M", () -> format(metrics.tps5m()));
+        text = replace(text, "#MSPT_P95", () -> format(metrics.mspt95p()));
+        text = replace(text, "#CTPS", () -> coloredTps(metrics.tps()));
+        text = replace(text, "#CMSPT", () -> coloredMspt(metrics.mspt()));
+        text = replace(text, "#CCPU", () -> colored(metrics.cpu(), metrics.cpu() <= 60.0 ? "&a" : metrics.cpu() <= 85.0 ? "&e" : "&c"));
+        text = replace(text, "#TPS", () -> format(metrics.tps()));
+        text = replace(text, "#MSPT", () -> format(metrics.mspt()));
+        return replace(text, "#CPU", () -> format(metrics.cpu()));
     }
 
-    private static ServerMetrics resolve(MinecraftServer server) {
-        return sample(server, () -> {
-            ServerMetrics metrics = null;
-            if (TabListConfig.useSparkMetrics && Services.PLATFORM.isModLoaded("spark")) {
-                metrics = pollSpark();
-            }
-            return metrics != null ? metrics
-                    : vanillaMetrics(server.getAverageTickTimeNanos() / 1_000_000.0, getProcessCpuLoad());
+    private static String replace(String text, String placeholder, Supplier<String> value) {
+        return text.contains(placeholder) ? text.replace(placeholder, value.get()) : text;
+    }
+
+    private static ServerMetrics resolve(MinecraftServer server, boolean showsCpu) {
+        ServerMetrics metrics = sample(server, () -> {
+            ServerMetrics spark = TabListConfig.useSparkMetrics && Services.PLATFORM.isModLoaded("spark")
+                    ? pollSpark() : null;
+            return spark != null ? spark
+                    : vanillaMetrics(server.getAverageTickTimeNanos() / 1_000_000.0, UNREAD_CPU);
         });
+        return showsCpu ? withCpu(metrics, ServerMetricsResolver::getProcessCpuLoad) : metrics;
+    }
+
+    static ServerMetrics withCpu(ServerMetrics metrics, DoubleSupplier processCpu) {
+        if (metrics.cpu() != UNREAD_CPU) return metrics;
+        cachedMetrics = new ServerMetrics(metrics.tps(), metrics.tps1m(), metrics.tps5m(),
+                metrics.mspt(), metrics.mspt95p(), processCpu.getAsDouble());
+        return cachedMetrics;
     }
 
     static ServerMetrics pollSpark() {
