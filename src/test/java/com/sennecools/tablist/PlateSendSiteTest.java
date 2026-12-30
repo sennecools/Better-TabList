@@ -1,3 +1,4 @@
+//? if fabric {
 package com.sennecools.tablist;
 
 import com.mojang.authlib.GameProfile;
@@ -139,3 +140,4 @@ class PlateSendSiteTest {
         return text.visit((style, part) -> Optional.ofNullable(style.getInsertion()), Style.EMPTY);
     }
 }
+//?}
