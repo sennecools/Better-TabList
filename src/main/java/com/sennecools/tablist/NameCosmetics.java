@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Equipped name cosmetics as bounded literal text without formatting codes; empty values are unequipped. */
-record NameCosmetics(String title, String badge, List<Integer> nameRgb) {
+record NameCosmetics(String title, String badge, List<Integer> nameRgb, List<Integer> plateRgb) {
 
     static final int MAX_TITLE_CODE_POINTS = 64;
     static final int MAX_BADGE_CODE_POINTS = 16;
@@ -18,6 +18,11 @@ record NameCosmetics(String title, String badge, List<Integer> nameRgb) {
         title = literal(title, MAX_TITLE_CODE_POINTS);
         badge = literal(badge, MAX_BADGE_CODE_POINTS);
         nameRgb = List.copyOf(nameRgb);
+        plateRgb = List.copyOf(plateRgb);
+    }
+
+    NameCosmetics(String title, String badge, List<Integer> nameRgb) {
+        this(title, badge, nameRgb, List.of());
     }
 
     boolean isEmpty() {
@@ -37,6 +42,14 @@ record NameCosmetics(String title, String badge, List<Integer> nameRgb) {
             stops.add(rgb);
         }
         return stops;
+    }
+
+    /** A name plate has no colors or exactly a fill and a border. */
+    static List<Integer> plate(List<?> colors) {
+        if (!colors.isEmpty() && colors.size() != 2) {
+            throw new IllegalArgumentException("Name plates have two colors, not " + colors.size());
+        }
+        return stops(colors);
     }
 
     private static String literal(String text, int maxCodePoints) {
@@ -63,7 +76,7 @@ record NameCosmetics(String title, String badge, List<Integer> nameRgb) {
         return result.isBlank() ? "" : result;
     }
 
-    private static boolean isDrawable(int codePoint) {
+    static boolean isDrawable(int codePoint) {
         return switch (Character.getType(codePoint)) {
             case Character.CONTROL, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR, Character.SURROGATE -> false;
             default -> true;

@@ -27,11 +27,12 @@ final class BetterLevelingIntegration {
     private final MethodHandle title;
     private final MethodHandle badge;
     private final MethodHandle nameGradientRgb;
+    private final MethodHandle namePlateRgb;
     private final AtomicBoolean failureLogged = new AtomicBoolean();
 
     private BetterLevelingIntegration(MethodHandle getProgressionView, MethodHandle level, MethodHandle xp,
                                       MethodHandle star, MethodHandle title, MethodHandle badge,
-                                      MethodHandle nameGradientRgb) {
+                                      MethodHandle nameGradientRgb, MethodHandle namePlateRgb) {
         this.getProgressionView = getProgressionView;
         this.level = level;
         this.xp = xp;
@@ -39,14 +40,15 @@ final class BetterLevelingIntegration {
         this.title = title;
         this.badge = badge;
         this.nameGradientRgb = nameGradientRgb;
+        this.namePlateRgb = namePlateRgb;
     }
 
-    /** Whether the player has a title, badge or name gradient equipped; false without a usable Better Leveling. */
+    /** Whether the player has a title, badge, name gradient or name plate equipped; false without a usable Better Leveling. */
     static boolean hasCosmetic(UUID playerId) {
         return !cosmetics(playerId).isEmpty();
     }
 
-    /** The player's equipped title, badge and name gradient; empty without a usable Better Leveling. */
+    /** The player's equipped title, badge, name gradient and name plate; empty without a usable Better Leveling. */
     static NameCosmetics cosmetics(UUID playerId) {
         return cosmetics(Loaded.INSTANCE, playerId);
     }
@@ -68,7 +70,8 @@ final class BetterLevelingIntegration {
                     accessor(lookup, view, "star", int.class),
                     accessor(lookup, view, "title", Optional.class),
                     accessor(lookup, view, "badge", Optional.class),
-                    optionalAccessor(lookup, view, "nameGradientRgb", List.class));
+                    optionalAccessor(lookup, view, "nameGradientRgb", List.class),
+                    optionalAccessor(lookup, view, "namePlateRgb", List.class));
         } catch (ReflectiveOperationException | LinkageError e) {
             LOGGER.warn("Better Leveling is loaded but its API is incompatible; progression placeholders stay empty", e);
             return null;
@@ -151,7 +154,7 @@ final class BetterLevelingIntegration {
         }
 
         NameCosmetics cosmetics() {
-            return new NameCosmetics(title(), badge(), nameRgb());
+            return new NameCosmetics(title(), badge(), nameRgb(), plateRgb());
         }
 
         private List<Integer> nameRgb() {
@@ -160,6 +163,18 @@ final class BetterLevelingIntegration {
             }
             try {
                 return NameCosmetics.stops((List<?>) nameGradientRgb.invokeExact(view));
+            } catch (Throwable t) {
+                fail(t);
+                return List.of();
+            }
+        }
+
+        private List<Integer> plateRgb() {
+            if (namePlateRgb == null) {
+                return List.of();
+            }
+            try {
+                return NameCosmetics.plate((List<?>) namePlateRgb.invokeExact(view));
             } catch (Throwable t) {
                 fail(t);
                 return List.of();
