@@ -113,6 +113,22 @@ public class TabListVariables {
         return TabNameRenderer.render(nameInput(player));
     }
 
+    /** The tab name as clients get it, carrying the mark of the player's name plate. */
+    public static Component tabName(ServerPlayer player) {
+        TabNameRenderer.Input input = nameInput(player);
+        return PlateMarker.apply(parseColoredText(TabNameRenderer.render(input)), plate(player, input));
+    }
+
+    /** The plate marker for linked servers, with the name as {@link #peerName} shows it, or null. */
+    static String peerPlate(ServerPlayer player) {
+        return plate(player, shortenForPeers(player, nameInput(player, TabNameRenderer.NAME, false)));
+    }
+
+    private static String plate(ServerPlayer player, TabNameRenderer.Input input) {
+        if (!TabListConfig.showCosmetics || !input.line().contains(TabNameRenderer.NAME)) return null;
+        return PlateMarker.encode(BetterLevelingIntegration.cosmetics(player.getUUID()).plateRgb(), input.name().text());
+    }
+
     /** Everything the tab name depends on; cheaper to compare than to render. */
     static TabNameRenderer.Input nameInput(ServerPlayer player) {
         MinecraftServer server = server(player);
@@ -137,8 +153,11 @@ public class TabListVariables {
         TabNameRenderer.Input input = nameInput(player, TabNameRenderer.NAME, false);
         boolean plain = input.decoration().isEmpty() && input.name().rgb().isEmpty()
                 && input.name().text().equals(profileName(player));
-        return plain ? null
-                : TabNameRenderer.render(TabNameWidth.shorten(input, profileName(player), peerNameBudget(player)));
+        return plain ? null : TabNameRenderer.render(shortenForPeers(player, input));
+    }
+
+    private static TabNameRenderer.Input shortenForPeers(ServerPlayer player, TabNameRenderer.Input input) {
+        return TabNameWidth.shorten(input, profileName(player), peerNameBudget(player));
     }
 
     /** Linked servers draw the server tag, rank and playtime in the same row. */

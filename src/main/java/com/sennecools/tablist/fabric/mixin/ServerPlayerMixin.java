@@ -15,8 +15,7 @@ public abstract class ServerPlayerMixin {
     @Inject(method = "getTabListDisplayName", at = @At("HEAD"), cancellable = true)
     private void tablist$getTabListDisplayName(CallbackInfoReturnable<Component> cir) {
         ServerPlayer self = (ServerPlayer) (Object) this;
-        String displayName = TabListVariables.resolveDisplayName(self);
-        cir.setReturnValue(TabListVariables.parseColoredText(displayName));
+        cir.setReturnValue(TabListVariables.tabName(self));
     }
 }
 //?}
