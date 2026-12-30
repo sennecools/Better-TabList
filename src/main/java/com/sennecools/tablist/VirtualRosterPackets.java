@@ -52,7 +52,8 @@ final class VirtualRosterPackets {
         }
         Component name = entry.styledName() == null
                 ? Component.literal(entry.name()) : TabListVariables.parseColoredText(entry.styledName());
-        return label.append(Component.empty().withStyle(ChatFormatting.WHITE).append(name))
+        return label.append(Component.empty().withStyle(ChatFormatting.WHITE)
+                        .append(PlateMarker.apply(name, entry.plate())))
                 .append(Component.literal("  " + entry.playtimeHours() + "h").withStyle(ChatFormatting.GRAY));
     }
 

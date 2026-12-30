@@ -127,11 +127,16 @@ public final class VirtualRoster {
         }
     }
 
-    record Entry(UUID id, String tag, String name, String prefix, int playtimeHours, Skin skin, String styledName) {
+    record Entry(UUID id, String tag, String name, String prefix, int playtimeHours, Skin skin, String styledName,
+                 String plate) {
+
+        Entry(UUID id, String tag, String name, String prefix, int playtimeHours, Skin skin, String styledName) {
+            this(id, tag, name, prefix, playtimeHours, skin, styledName, null);
+        }
 
         static Entry of(UUID id, String tag, PeerSnapshot.Player player) {
             return new Entry(id, tag, player.name(), player.prefix(), player.playtimeHours(),
-                    Skin.of(player.textureValue(), player.textureSignature()), player.styledName());
+                    Skin.of(player.textureValue(), player.textureSignature()), player.styledName(), player.plate());
         }
 
         boolean sameProfile(Entry other) {
