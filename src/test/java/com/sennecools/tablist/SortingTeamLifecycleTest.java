@@ -656,17 +656,9 @@ class SortingTeamLifecycleTest {
     void equippingChangingOrRemovingAPlateRefreshesTheLocalNameAndTheLinkedRowOnce() {
         linkPeers();
         ticks(20);
-        for (List<Integer> plate : List.of(List.of(0xFF0000, 0x0000FF), List.of(0x00FF00, 0x00FF00),
-                List.<Integer>of())) {
-            forgetTicks();
-            cosmetics.put(alex.getUUID(), new NameCosmetics("", "", List.of(), plate));
-
-            ticks(100);
-
-            assertEquals(List.of(List.of(alex)), namePackets);
-            assertEquals(1, publishes.size());
-            assertEquals(plate.isEmpty() ? null : plate.toString(), published(alex).plate());
-        }
+        assertPlateRefreshedOnce(List.of(0xFF0000, 0x0000FF), "ff0000:0000ff:Alex");
+        assertPlateRefreshedOnce(List.of(0x00FF00, 0x00FF00), "00ff00:00ff00:Alex");
+        assertPlateRefreshedOnce(List.of(), null);
     }
 
     @Test
@@ -835,14 +827,25 @@ class SortingTeamLifecycleTest {
         assertEquals(List.of(), namePackets);
     }
 
+    private void assertPlateRefreshedOnce(List<Integer> plate, String marker) {
+        forgetTicks();
+        cosmetics.put(alex.getUUID(), new NameCosmetics("", "", List.of(), plate));
+
+        ticks(100);
+
+        assertEquals(List.of(List.of(alex)), namePackets);
+        assertEquals(1, publishes.size());
+        assertEquals(marker, published(alex).plate());
+    }
+
     private PeerSnapshot.Player published(ServerPlayer player) {
         return publishes.get(publishes.size() - 1).stream()
                 .filter(row -> row.uuid().equals(player.getUUID())).findFirst().orElseThrow();
     }
 
     private String peerPlate(ServerPlayer player) {
-        List<Integer> plate = cosmetics.getOrDefault(player.getUUID(), NameCosmetics.EMPTY).plateRgb();
-        return plate.isEmpty() ? null : plate.toString();
+        return PlateMarker.encode(cosmetics.getOrDefault(player.getUUID(), NameCosmetics.EMPTY).plateRgb(),
+                nicknames.getOrDefault(player.getUUID(), nameOf(player)));
     }
 
     private String peerName(ServerPlayer player) {
