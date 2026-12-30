@@ -67,6 +67,7 @@ class SortingTeamLifecycleTest {
     private final List<String> previousTips = TabListConfig.footerTips;
     private final int previousTipInterval = TabListConfig.tipIntervalSeconds;
     private final boolean previousAfk = TabListConfig.afkEnabled;
+    private final boolean previousShowCosmetics = TabListConfig.showCosmetics;
     private final PeerConfig previousPeerSync = TabListConfig.peerSync;
 
     private final Map<UUID, RankGradient> gradients = new HashMap<>();
@@ -122,6 +123,7 @@ class SortingTeamLifecycleTest {
                     rankTiers.getOrDefault(invocation.getArgument(0, ServerPlayer.class).getUUID(), 10);
             case "nameInput" -> nameInputs.get(invocation.getArgument(0, ServerPlayer.class).getUUID());
             case "peerName" -> peerName(invocation.getArgument(0, ServerPlayer.class));
+            case "peerPlate" -> peerPlate(invocation.getArgument(0, ServerPlayer.class));
             case "peerPrefix" -> prefixes.getOrDefault(invocation.getArgument(0, ServerPlayer.class).getUUID(), "");
             case "playerLevel" -> levels.getOrDefault(invocation.getArgument(0, UUID.class), 1);
             case "playtimeHours" -> 12;
@@ -149,6 +151,7 @@ class SortingTeamLifecycleTest {
         TabListConfig.tipIntervalSeconds = 15;
         TabListConfig.afkEnabled = false;
         TabListConfig.peerSync = PeerConfig.DISABLED;
+        TabListConfig.showCosmetics = true;
     }
 
     @AfterEach
@@ -163,6 +166,7 @@ class SortingTeamLifecycleTest {
         TabListConfig.footerTips = previousTips;
         TabListConfig.tipIntervalSeconds = previousTipInterval;
         TabListConfig.afkEnabled = previousAfk;
+        TabListConfig.showCosmetics = previousShowCosmetics;
         TabListConfig.peerSync = previousPeerSync;
         TabListConfig.sortMode = previousSortMode;
         TabListConfig.rankGradients = previousGradients;
@@ -649,6 +653,35 @@ class SortingTeamLifecycleTest {
     }
 
     @Test
+    void equippingChangingOrRemovingAPlateRefreshesTheLocalNameAndTheLinkedRowOnce() {
+        linkPeers();
+        ticks(20);
+        for (List<Integer> plate : List.of(List.of(0xFF0000, 0x0000FF), List.of(0x00FF00, 0x00FF00),
+                List.<Integer>of())) {
+            forgetTicks();
+            cosmetics.put(alex.getUUID(), new NameCosmetics("", "", List.of(), plate));
+
+            ticks(100);
+
+            assertEquals(List.of(List.of(alex)), namePackets);
+            assertEquals(1, publishes.size());
+            assertEquals(plate.isEmpty() ? null : plate.toString(), published(alex).plate());
+        }
+    }
+
+    @Test
+    void aPlateRefreshesNoLocalNameWhileCosmeticsAreHidden() {
+        TabListConfig.showCosmetics = false;
+        ticks(20);
+        forgetTicks();
+
+        cosmetics.put(alex.getUUID(), new NameCosmetics("", "", List.of(), List.of(0xFF0000, 0x0000FF)));
+        ticks(100);
+
+        assertEquals(List.of(), namePackets);
+    }
+
+    @Test
     void theSamePlayerOnANewConnectionIsSentAgainEvenWithoutALogout() {
         linkPeers();
         snapshots = List.of(new PeerSnapshot("lobby", "Lobby", List.of(remote("Tia", 0))));
@@ -805,6 +838,11 @@ class SortingTeamLifecycleTest {
     private PeerSnapshot.Player published(ServerPlayer player) {
         return publishes.get(publishes.size() - 1).stream()
                 .filter(row -> row.uuid().equals(player.getUUID())).findFirst().orElseThrow();
+    }
+
+    private String peerPlate(ServerPlayer player) {
+        List<Integer> plate = cosmetics.getOrDefault(player.getUUID(), NameCosmetics.EMPTY).plateRgb();
+        return plate.isEmpty() ? null : plate.toString();
     }
 
     private String peerName(ServerPlayer player) {

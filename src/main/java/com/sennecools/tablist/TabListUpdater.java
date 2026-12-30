@@ -160,7 +160,7 @@ public class TabListUpdater {
         }
         List<ServerPlayer> players = server.getPlayerList().getPlayers();
         displayNameBatcher.update(players, ServerPlayer::getUUID,
-                player -> new NameKey(player.connection, TabListVariables.nameInput(player)),
+                player -> new NameKey(player.connection, TabListVariables.nameInput(player), plateRgb(player)),
                 Services.PLATFORM::refreshDisplayNames);
         updatePeerSync(players);
     }
@@ -234,13 +234,19 @@ public class TabListUpdater {
         }
         PeerSnapshot.Player styled = new PeerSnapshot.Player(plain.uuid(), plain.name(), plain.level(),
                 plain.textureValue(), plain.textureSignature(), plain.prefix(), plain.playtimeHours(),
-                plain.rankTier(), TabListVariables.peerName(player));
+                plain.rankTier(), TabListVariables.peerName(player), TabListVariables.peerPlate(player));
         peerRows.put(player.getUUID(), new PeerRow(plain, key, styled));
         return styled;
     }
 
+    private static List<Integer> plateRgb(ServerPlayer player) {
+        return TabListConfig.showCosmetics
+                ? BetterLevelingIntegration.cosmetics(player.getUUID()).plateRgb() : List.of();
+    }
+
     /** Includes the connection, so a returning player is always sent again. */
-    private record NameKey(ServerGamePacketListenerImpl connection, TabNameRenderer.Input input) {
+    private record NameKey(ServerGamePacketListenerImpl connection, TabNameRenderer.Input input,
+                           List<Integer> plateRgb) {
     }
 
     private record PeerNameKey(Object localName, NameCosmetics cosmetics, String nickname, int columns) {
