@@ -25,7 +25,7 @@ Install it on the server only. Players join with a normal client and need nothin
 <img src="docs/images/hero.png" width="820" alt="Better TabList in game with a gradient header, player status names and a server status footer">
 
 > [!NOTE]
-> This page describes version 1.11.1 on `main`. The version badge shows the latest published release. If that is older, some
+> This page describes version 1.12.0 on `main`. The version badge shows the latest published release. If that is older, some
 > features below are not in it yet: check the [changelog](CHANGELOG.md) or [build from source](#building).
 
 <!-- /github-only -->
@@ -71,7 +71,8 @@ These mods are optional. Better TabList works without them and uses them when th
 - **FTB Essentials:** nicknames.
 - **spark:** rolling TPS and MSPT statistics.
 - **[SimpleEconomy](https://modrinth.com/mod/simple-economies):** player balances.
-- **[Better Leveling](https://github.com/sennecools/Better-Leveling):** level, XP, star, title, badge and name gradient.
+- **[Better Leveling](https://github.com/sennecools/Better-Leveling):** level, XP, star, title, badge, name gradient and
+  [name plate](#name-plates).
 
 ## Quick Start
 
@@ -127,7 +128,7 @@ metrics_provider = "VANILLA"
 | `tip_interval_seconds` | Seconds before the next tip, 1 to 3600 |
 | `name_formatting_provider` | Where ranks and prefixes come from: `"NONE"`, `"FTB"` (FTB Ranks) or `"LP"` (LuckPerms). New configs start with `"FTB"`, which is harmless without FTB Ranks |
 | `display_name_format` | How each name looks in the list. See [Placeholders](#placeholders) |
-| `show_cosmetics` | `true` (default) lets `{name}` also show Better Leveling cosmetics. See [Titles, badges and nicknames](#titles-badges-and-nicknames) |
+| `show_cosmetics` | `true` (default) lets `{name}` also show Better Leveling cosmetics, and shows [name plates](#name-plates). See [Titles, badges and nicknames](#titles-badges-and-nicknames) |
 | `update_interval` | Milliseconds between header and footer refreshes, 1 to 10000. `500` is twice per second. Names and sorting do not use this: names are checked every 5 server ticks and sorting every 10 |
 | `animation_interval` | Refreshes before the next header or footer frame, 1 to 200. `4` with `update_interval = 500` is every 2 seconds |
 | `sort_mode` | `"NONE"`, `"ALPHABETICAL"` or `"RANK"`. See [Rank order](#rank-order) |
@@ -157,8 +158,8 @@ sort_mode = "RANK"
 With Better Leveling installed, `{name}` in `display_name_format` shows the player's equipped badge and title before the name,
 and colors the name with the equipped name gradient. This also works with your own format. The mod never rewrites it.
 
-- **Turn it off:** set `show_cosmetics = false` under `[appearance]`. `{name}` then adds no title, badge or gradient. Nicknames
-  stay.
+- **Turn it off:** set `show_cosmetics = false` under `[appearance]`. `{name}` then adds no title, badge or gradient, and no
+  [name plate](#name-plates) is shown. Nicknames stay.
 - **Choose the place yourself:** put `{title}` or `{badge}` in the format. Only the ones you place are then shown, so add both if
   you want both.
 - In `config/betterleveling/config.json`, set `presentation.tabListNames` to `false` so only Better TabList formats the row.
@@ -171,6 +172,16 @@ and colors the name with the equipped name gradient. This also works with your o
   ping readable. An exceptionally long nickname is shortened last. Real player names are never shortened. The server cannot see
   a player's window size, so it aims for a screen 640 GUI pixels wide. On smaller screens or with more than 40 players,
   even the name, rank and hours alone can exceed the space in a vanilla column.
+
+### Name plates
+
+A name plate equipped in the Better Leveling Wardrobe also shows behind the player's name in the tab list.
+
+- **What you need:** Better Leveling 1.4.0 or newer on a NeoForge server. Players see plates with
+  Better UI 4.2.0 or newer on their client. Without it the list shows the same
+  text as before.
+- **Turn it off:** `show_cosmetics = false` also leaves out plates.
+- **Linked servers:** see [Network Players](#network-players).
 
 ### Rank order
 
@@ -274,6 +285,9 @@ Creative server:
 
 Players from a server on 1.11.0 or newer also show their title, badge, name gradient and nickname. Older servers do not send
 or show these, so names stay plain there. You can update linked servers one at a time.
+
+[Name plates](#name-plates) pass between servers that both run 1.12.0 or newer. A player from a server on an older version
+has no plate, and older servers ignore the plates they receive.
 
 With `sort_mode = "RANK"`, local and remote players share one list in the same rank order. Servers on an older
 version do not send ranks, so their players are listed with everyone else until you update that server.

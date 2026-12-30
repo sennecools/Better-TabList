@@ -1,3 +1,11 @@
+## What's New in 1.12.0
+
+- Better Leveling name plates now show in the tab list, for local players and players from linked servers. Players see them with Better UI 4.2.0 or newer. Without it, the tab list looks the same as in 1.11.1.
+- Plates need Better Leveling 1.4.0 or newer and, like its name plates, NeoForge.
+- `show_cosmetics = false` also leaves out plates.
+- Linked servers pass a plate on when both run 1.12.0. A server on an older version keeps working, and its players have no plate. Servers on older versions ignore the plates you send.
+- No config changes. To go back to 1.11.1, put the old JAR back.
+
 ## What's New in 1.11.1
 
 - The tab list uses less server time. Text that did not change is no longer colored again on every refresh, and only the metrics your header, footer or names show are formatted. The text looks the same as in 1.11.0.
